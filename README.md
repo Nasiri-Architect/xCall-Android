@@ -27,7 +27,7 @@ HamAva is a private Android voice calling and end-to-end encrypted messaging app
 ### Multi-Architecture GitHub Releases Automation
 The workflow `.github/workflows/release-apk.yml` compiles optimized APKs for `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `universal` using `-PenableAbiSplits=true` and publishes them **directly to GitHub Releases** (zero `actions/upload-artifact` storage used).
 
-- **Trigger:** Push a SemVer tag (`v0.3.0`) or run manually via `Actions → Build Multi-ABI APKs & Publish Release → Run workflow`.
+- **Trigger:** Runs automatically on every `push` (branches generate `v<version>-build.<run_number>`, SemVer tags like `v0.3.0` create tagged releases) or manually via `Actions → Build Multi-ABI APKs & Publish Release → Run workflow`. Uses the runner's preinstalled Android SDK directly without `setup-android`.
 - **Optional Release Signing Secrets:** Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in `Settings → Secrets and variables → Actions`. Without these secrets, the workflow automatically falls back to debug-signed APKs.
 - **Output files:** `HamAva-<version>-Android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` + `SHA256SUMS.txt`.
 
@@ -65,7 +65,7 @@ The workflow `.github/workflows/release-apk.yml` compiles optimized APKs for `ar
 ### انتشار خودکار APK چندمعماری در GitHub Releases
 ورک‌فلو `.github/workflows/release-apk.yml` فایل‌های APK را برای معماری‌های `arm64-v8a`، `armeabi-v7a`، `x86_64` و `universal` با `-PenableAbiSplits=true` کامپایل کرده و **مستقیماً در بخش Releases گیت‌هاب منتشر می‌کند** (بدون استفاده از حافظه Artifacts).
 
-- **نحوه اجرا:** ایجاد و پوش تگ نسخه (مثل `v0.3.0`) یا اجرای دستی از تب `Actions`.
+- **نحوه اجرا:** به‌صورت خودکار با هر `push` اجرا می‌شود (روی شاخه‌ها با تگ `v<version>-build.<run_number>` و روی تگ‌های SemVer مثل `v0.3.0` با همان تگ منتشر می‌شود) و همچنین از تب `Actions` قابل اجرای دستی است. این ورک‌فلو بدون `setup-android` مستقیماً از Android SDK پیش‌نصب‌شده روی runner استفاده می‌کند.
 - **کلیدهای امضای Release (اختیاری):** در بخش `Settings → Secrets and variables → Actions` مقادیر `KEYSTORE_BASE64`، `STORE_PASSWORD` و `KEY_PASSWORD` را تعریف کنید. در صورت نبود این Secretها، ورک‌فلو به‌صورت خودکار APKهای امضاشده با کلید `debug` را تولید و منتشر می‌کند.
 
 ### محدودیت‌های شناخته‌شده

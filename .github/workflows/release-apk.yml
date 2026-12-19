@@ -3,8 +3,6 @@ name: Build Multi-ABI APKs & Publish Release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
   workflow_dispatch:
     inputs:
       tag_name:
@@ -44,6 +42,11 @@ jobs:
       - name: Determine and validate version and release tag
         id: version
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           APP_VERSION=$(grep -E 'versionName\s*=\s*"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
@@ -52,21 +55,24 @@ jobs:
             exit 1
           fi
 
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            TAG="${GITHUB_REF_NAME}"
-            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Tag '$TAG' does not match SemVer format vMAJOR.MINOR.PATCH"
-              exit 1
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+              TAG="${GITHUB_REF_NAME}"
+              if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::Tag '$TAG' does not match SemVer format vMAJOR.MINOR.PATCH"
+                exit 1
+              fi
+            else
+              TAG="v${APP_VERSION}-build.${RUN_NUMBER}"
             fi
             PRERELEASE="false"
           else
-            INPUT_TAG="${{ inputs.tag_name }}"
             if [[ -n "$INPUT_TAG" ]]; then
               TAG="$INPUT_TAG"
             else
-              TAG="v${APP_VERSION}-build.${{ github.run_number }}"
+              TAG="v${APP_VERSION}-build.${RUN_NUMBER}"
             fi
-            PRERELEASE="${{ inputs.prerelease }}"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
           fi
 
           echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
@@ -80,16 +86,53 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install required Android SDK components
+      - name: Configure preinstalled Android SDK and install required packages
         shell: bash
         run: |
           set -euo pipefail
-          (yes || true) | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "build-tools;36.0.0" || sdkmanager "platform-tools" "build-tools;35.0.0" || true
-          sdkmanager "platforms;android-37" || sdkmanager "platforms;android-36" || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$SDK_ROOT" ]]; then
+            echo "::error::Android SDK directory not found at '$SDK_ROOT'"
+            exit 1
+          fi
+
+          if [[ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER=$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name "sdkmanager" | sort -V | tail -n1 || true)
+          fi
+
+          if [[ -z "${SDKMANAGER}" || ! -x "${SDKMANAGER}" ]]; then
+            echo "::error::sdkmanager binary not found under '${SDK_ROOT}/cmdline-tools'"
+            exit 1
+          fi
+
+          SDK_BIN_DIR="$(dirname "${SDKMANAGER}")"
+          echo "Using preinstalled Android SDK at: ${SDK_ROOT}"
+          echo "Using sdkmanager at: ${SDKMANAGER}"
+
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
+          echo "${SDK_BIN_DIR}" >> "$GITHUB_PATH"
+
+          set +o pipefail
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+
+          "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platform-tools"
+
+          if ! "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "build-tools;36.0.0"; then
+            echo "::warning::build-tools;36.0.0 unavailable, trying build-tools;35.0.0"
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "build-tools;35.0.0"
+          fi
+
+          if ! "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-37"; then
+            if ! "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-37.0"; then
+              echo "::warning::platforms;android-37 unavailable, falling back to platforms;android-36"
+              "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-36" || true
+            fi
+          fi
 
       - name: Set up Gradle (caching disabled to avoid storage usage)
         uses: gradle/actions/setup-gradle@v4
@@ -175,11 +218,13 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.version.outputs.app_version }}"
           SIGNED="${{ steps.signing.outputs.signed_mode }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
           {
             echo "## HamAva v${VERSION}"
             echo ""
             echo "Automated multi-architecture Android APK build published directly to GitHub Releases (no Actions artifact storage used)."
             echo ""
+            echo "- **Ref:** \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`)"
             if [[ "$SIGNED" == "release" ]]; then
               echo "- **Signing:** Release keystore (GitHub Secrets)"
             else
@@ -197,6 +242,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: HamAva ${{ steps.version.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
