@@ -14,6 +14,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
@@ -31,7 +34,8 @@ import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 /**
- * Full-screen voice calling activity supporting lock-screen display on incoming calls.
+ * Full-screen voice & video calling activity supporting lock-screen display on incoming calls,
+ * hardware-accelerated WebRTC video surfaces, and mid-call voice-to-video permission prompts.
  */
 @AndroidEntryPoint
 class CallActivity : ComponentActivity() {
@@ -58,30 +62,81 @@ class CallActivity : ComponentActivity() {
         setContent {
             val settings by appPreferences.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
             val callState by callSessionManager.uiState.collectAsStateWithLifecycle()
+            val localVideoTrack by callSessionManager.localVideoTrackFlow.collectAsStateWithLifecycle()
+            val remoteVideoTrack by callSessionManager.remoteVideoTrackFlow.collectAsStateWithLifecycle()
+            val eglBaseContext = remember { callSessionManager.getEglBaseContext() }
+
+            var pendingCameraPurpose by remember { mutableStateOf<String?>(null) }
 
             val micPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 if (granted) {
                     if (callSessionManager.uiState.value.phase == CallPhase.INCOMING_RINGING) {
-                        callSessionManager.answerIncomingCall()
+                        callSessionManager.answerIncomingCall(cameraGranted = false)
                     }
                 } else {
                     callSessionManager.onPermissionDenied()
                 }
             }
 
-            LaunchedEffect(autoAnswerFromNotification) {
-                if (autoAnswerFromNotification && callState.phase == CallPhase.INCOMING_RINGING) {
-                    val hasMic = ContextCompat.checkSelfPermission(
-                        this@CallActivity,
-                        Manifest.permission.RECORD_AUDIO,
-                    ) == PackageManager.PERMISSION_GRANTED
+            val answerVideoPermissionsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+                    hasPermission(Manifest.permission.RECORD_AUDIO)
+                val camGranted = results[Manifest.permission.CAMERA] == true ||
+                    hasPermission(Manifest.permission.CAMERA)
+                if (micGranted) {
+                    if (callSessionManager.uiState.value.phase == CallPhase.INCOMING_RINGING) {
+                        callSessionManager.answerIncomingCall(cameraGranted = camGranted)
+                    }
+                } else {
+                    callSessionManager.onPermissionDenied()
+                }
+            }
+
+            val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                val purpose = pendingCameraPurpose
+                pendingCameraPurpose = null
+                if (granted) {
+                    when (purpose) {
+                        PURPOSE_UPGRADE_REQUEST -> callSessionManager.requestUpgradeToVideo()
+                        PURPOSE_UPGRADE_ACCEPT -> callSessionManager.acceptVideoUpgrade()
+                        PURPOSE_TOGGLE_CAMERA -> callSessionManager.toggleCamera()
+                    }
+                } else if (purpose == PURPOSE_UPGRADE_ACCEPT) {
+                    callSessionManager.onCameraPermissionDeniedForUpgrade()
+                }
+            }
+
+            fun performAnswer() {
+                val state = callSessionManager.uiState.value
+                val hasMic = hasPermission(Manifest.permission.RECORD_AUDIO)
+                val hasCam = hasPermission(Manifest.permission.CAMERA)
+                if (state.isVideoCall) {
+                    if (hasMic && hasCam) {
+                        callSessionManager.answerIncomingCall(cameraGranted = true)
+                    } else {
+                        val needed = mutableListOf<String>()
+                        if (!hasMic) needed.add(Manifest.permission.RECORD_AUDIO)
+                        if (!hasCam) needed.add(Manifest.permission.CAMERA)
+                        answerVideoPermissionsLauncher.launch(needed.toTypedArray())
+                    }
+                } else {
                     if (hasMic) {
-                        callSessionManager.answerIncomingCall()
+                        callSessionManager.answerIncomingCall(cameraGranted = false)
                     } else {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
+                }
+            }
+
+            LaunchedEffect(autoAnswerFromNotification) {
+                if (autoAnswerFromNotification && callState.phase == CallPhase.INCOMING_RINGING) {
+                    performAnswer()
                 }
             }
 
@@ -102,21 +157,40 @@ class CallActivity : ComponentActivity() {
             ) {
                 CallScreen(
                     state = callState,
-                    onAnswer = {
-                        val hasMic = ContextCompat.checkSelfPermission(
-                            this@CallActivity,
-                            Manifest.permission.RECORD_AUDIO,
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic) {
-                            callSessionManager.answerIncomingCall()
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
+                    eglBaseContext = eglBaseContext,
+                    localVideoTrack = localVideoTrack,
+                    remoteVideoTrack = remoteVideoTrack,
+                    onAnswer = { performAnswer() },
                     onDecline = callSessionManager::declineIncomingCall,
                     onHangup = callSessionManager::hangupOrCancel,
                     onToggleMute = callSessionManager::toggleMute,
                     onToggleSpeaker = callSessionManager::toggleSpeaker,
+                    onToggleCamera = {
+                        if (!callState.isLocalVideoEnabled && !hasPermission(Manifest.permission.CAMERA)) {
+                            pendingCameraPurpose = PURPOSE_TOGGLE_CAMERA
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        } else {
+                            callSessionManager.toggleCamera()
+                        }
+                    },
+                    onSwitchCamera = callSessionManager::switchCamera,
+                    onRequestUpgradeToVideo = {
+                        if (hasPermission(Manifest.permission.CAMERA)) {
+                            callSessionManager.requestUpgradeToVideo()
+                        } else {
+                            pendingCameraPurpose = PURPOSE_UPGRADE_REQUEST
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onAcceptVideoUpgrade = {
+                        if (hasPermission(Manifest.permission.CAMERA)) {
+                            callSessionManager.acceptVideoUpgrade()
+                        } else {
+                            pendingCameraPurpose = PURPOSE_UPGRADE_ACCEPT
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onDeclineVideoUpgrade = callSessionManager::declineVideoUpgrade,
                     onSendVoiceMessage = {
                         val peer = callState.peerCode
                         callSessionManager.dismissEndedState()
@@ -135,5 +209,14 @@ class CallActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        private const val PURPOSE_UPGRADE_REQUEST = "upgrade_request"
+        private const val PURPOSE_UPGRADE_ACCEPT = "upgrade_accept"
+        private const val PURPOSE_TOGGLE_CAMERA = "toggle_camera"
     }
 }

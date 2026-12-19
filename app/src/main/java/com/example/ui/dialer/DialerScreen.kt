@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +58,7 @@ import com.example.ui.theme.StatusOnline
 @Composable
 fun DialerScreen(
     onInitiateCall: (String) -> Unit,
+    onInitiateVideoCall: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     viewModel: DialerViewModel = hiltViewModel(),
 ) {
@@ -154,8 +156,23 @@ fun DialerScreen(
                             .testTag("dialer_call_button"),
                     ) {
                         Icon(Icons.Rounded.Call, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.voiceCall)
+                    }
+
+                    Button(
+                        onClick = { onInitiateVideoCall(enteredCode) },
+                        enabled = isValid,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("dialer_video_call_button"),
+                    ) {
+                        Icon(Icons.Rounded.Videocam, contentDescription = strings.videoCall)
                     }
 
                     Button(
@@ -220,6 +237,13 @@ fun DialerScreen(
                                 text = FormatUtils.formatLastSeen(contact.isOnline, contact.lastSeen, language),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onInitiateVideoCall(contact.code) }) {
+                            Icon(
+                                Icons.Rounded.Videocam,
+                                contentDescription = strings.videoCall,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                         IconButton(onClick = { onInitiateCall(contact.code) }) {

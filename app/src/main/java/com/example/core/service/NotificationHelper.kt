@@ -263,6 +263,7 @@ class NotificationHelper @Inject constructor(
         callId: String,
         callerDisplayName: String,
         callerCode: String,
+        isVideo: Boolean = false,
         language: AppLanguage = AppLanguage.EN,
     ): Notification {
         ensureChannels()
@@ -296,7 +297,12 @@ class NotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val title = if (language == AppLanguage.FA) "تماس صوتی ورودی" else "Incoming voice call"
+        val title = when {
+            isVideo && language == AppLanguage.FA -> "تماس تصویری ورودی"
+            isVideo -> "Incoming video call"
+            language == AppLanguage.FA -> "تماس صوتی ورودی"
+            else -> "Incoming voice call"
+        }
         val subtitle = if (callerDisplayName != callerCode) "$callerDisplayName ($callerCode)" else callerCode
         val answerLabel = if (language == AppLanguage.FA) "پاسخ" else "Answer"
         val declineLabel = if (language == AppLanguage.FA) "رد" else "Decline"
@@ -321,9 +327,10 @@ class NotificationHelper @Inject constructor(
         callId: String,
         callerDisplayName: String,
         callerCode: String,
+        isVideo: Boolean = false,
         language: AppLanguage = AppLanguage.EN,
     ) {
-        val notification = buildIncomingCallNotification(callId, callerDisplayName, callerCode, language)
+        val notification = buildIncomingCallNotification(callId, callerDisplayName, callerCode, isVideo, language)
         runCatching {
             manager.notify(NOTIFICATION_ID_INCOMING_CALL, notification)
         }

@@ -51,13 +51,20 @@ class CallForegroundService : Service() {
             this,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
+        val hasCameraPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
 
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
             if (mode == MODE_ACTIVE && hasMicPermission) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
+            if (mode == MODE_ACTIVE && state.isVideoCall && hasCameraPermission) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+            type
         } else {
             0
         }
@@ -67,12 +74,13 @@ class CallForegroundService : Service() {
                 callId = state.callId.orEmpty(),
                 callerDisplayName = displayName,
                 callerCode = state.peerCode,
+                isVideo = state.isVideoCall,
                 language = AppLanguage.EN,
             )
         } else {
             notificationHelper.buildActiveCallNotification(
                 peerDisplayName = displayName,
-                statusLabel = "Active call",
+                statusLabel = if (state.isVideoCall) "Active video call" else "Active call",
                 language = AppLanguage.EN,
             )
         }
@@ -106,6 +114,7 @@ class CallForegroundService : Service() {
                     callId = state.callId.orEmpty(),
                     callerDisplayName = displayName,
                     callerCode = state.peerCode,
+                    isVideo = state.isVideoCall,
                     language = language,
                 )
             } else {
@@ -114,7 +123,12 @@ class CallForegroundService : Service() {
                     CallPhase.OUTGOING_RINGING,
                     -> if (language == AppLanguage.FA) "در حال تماس..." else "Calling..."
                     CallPhase.CONNECTING -> if (language == AppLanguage.FA) "در حال اتصال..." else "Connecting..."
-                    else -> if (language == AppLanguage.FA) "تماس صوتی فعال" else "Voice call active"
+                    else -> when {
+                        state.isVideoCall && language == AppLanguage.FA -> "تماس تصویری فعال"
+                        state.isVideoCall -> "Video call active"
+                        language == AppLanguage.FA -> "تماس صوتی فعال"
+                        else -> "Voice call active"
+                    }
                 }
                 notificationHelper.buildActiveCallNotification(
                     peerDisplayName = displayName,

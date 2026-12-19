@@ -6,6 +6,7 @@ import com.example.core.data.prefs.AccentColorOption
 import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
+import com.example.core.data.prefs.VideoQualityPreset
 
 data class AppStrings(
     val appName: String,
@@ -59,6 +60,7 @@ data class AppStrings(
     val voiceMessageLabel: String,
     val attachmentLabel: String,
     val voiceCall: String,
+    val videoCall: String,
     val message: String,
     val moreOptions: String,
     val renameLocal: String,
@@ -189,6 +191,7 @@ data class AppStrings(
     val notificationsToggle: String,
     val autoDownloadVoiceToggle: String,
     val audioQualitySection: String,
+    val videoQualitySection: String,
     val batterySection: String,
     val batteryExemptStatus: String,
     val batteryRequestHint: String,
@@ -216,8 +219,9 @@ data class AppStrings(
     val backupCreatedMsg: String,
     val backupRestoredMsg: (String) -> String,
     val connectionFailedMsg: String,
-    // Live voice calling
+    // Live voice & video calling
     val incomingCall: String,
+    val incomingVideoCall: String,
     val calling: String,
     val ringing: String,
     val connecting: String,
@@ -234,7 +238,20 @@ data class AppStrings(
     val speaker: String,
     val earpiece: String,
     val hangUp: String,
+    val cameraOn: String,
+    val cameraOff: String,
+    val switchCamera: String,
+    val switchToVideo: String,
+    val cameraOffRemote: String,
+    val cameraPermissionTitle: String,
+    val cameraPermissionBody: String,
+    val videoUpgradeRequestTitle: String,
+    val videoUpgradeRequestBody: (String) -> String,
+    val videoUpgradeWaiting: String,
+    val videoUpgradeDeclined: String,
+    val turnOnVideo: String,
     val encryptedCallBadge: String,
+    val encryptedVideoCallBadge: String,
     val leaveVoicePrompt: String,
     val activeCallBanner: (String) -> String,
     val notifPermissionHint: String,
@@ -243,6 +260,7 @@ data class AppStrings(
     val themeLabel: (ThemeMode) -> String,
     val accentLabel: (AccentColorOption) -> String,
     val audioQualityLabel: (AudioQualityPreset) -> String,
+    val videoQualityLabel: (VideoQualityPreset) -> String,
     val formatError: (String) -> String,
 )
 
@@ -295,6 +313,7 @@ val EnglishStrings = AppStrings(
     voiceMessageLabel = "Voice message",
     attachmentLabel = "Attachment",
     voiceCall = "Voice call",
+    videoCall = "Video call",
     message = "Message",
     moreOptions = "More options",
     renameLocal = "Edit name",
@@ -418,6 +437,7 @@ val EnglishStrings = AppStrings(
     notificationsToggle = "Show message and missed call alerts",
     autoDownloadVoiceToggle = "Auto-download incoming voice messages",
     audioQualitySection = "Call Audio Quality",
+    videoQualitySection = "Video Call Quality",
     batterySection = "Background Reliability",
     batteryExemptStatus = "xMessenger is excluded from battery restrictions.",
     batteryRequestHint = "Disable battery optimization so calls and messages arrive instantly.",
@@ -435,7 +455,7 @@ val EnglishStrings = AppStrings(
     backupReadyBody = "Save this file or copy it somewhere safe.",
     saveFile = "Save file",
     aboutSection = "About xMessenger",
-    aboutBody = "xMessenger v0.6.0 • Calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device.",
+    aboutBody = "xMessenger v0.7.0 • Voice & video calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device.",
     serverSavedMsg = "Server URL saved. Reconnecting...",
     serverInvalidMsg = "Invalid server URL. It must start with https://",
     pinDisabledMsg = "Optional certificate pin cleared.",
@@ -445,6 +465,7 @@ val EnglishStrings = AppStrings(
     backupRestoredMsg = { "Account $it restored." },
     connectionFailedMsg = "Could not connect to the server. Check your internet connection and try again.",
     incomingCall = "Incoming voice call",
+    incomingVideoCall = "Incoming video call",
     calling = "Calling...",
     ringing = "Ringing...",
     connecting = "Connecting...",
@@ -461,7 +482,20 @@ val EnglishStrings = AppStrings(
     speaker = "Speaker",
     earpiece = "Earpiece",
     hangUp = "End",
+    cameraOn = "Camera",
+    cameraOff = "Cam off",
+    switchCamera = "Flip",
+    switchToVideo = "Video",
+    cameraOffRemote = "Camera is off",
+    cameraPermissionTitle = "Camera access",
+    cameraPermissionBody = "xMessenger needs camera permission for video calls. Video stays end-to-end encrypted.",
+    videoUpgradeRequestTitle = "Switch to video call?",
+    videoUpgradeRequestBody = { "$it wants to turn on video." },
+    videoUpgradeWaiting = "Waiting for contact to turn on video...",
+    videoUpgradeDeclined = "Video request declined",
+    turnOnVideo = "Turn on video",
     encryptedCallBadge = "End-to-end encrypted",
+    encryptedVideoCallBadge = "Encrypted video call",
     leaveVoicePrompt = "Would you like to leave a private voice message instead?",
     activeCallBanner = { "Return to call with $it" },
     notifPermissionHint = "Allow notifications so you never miss new messages or calls.",
@@ -490,6 +524,13 @@ val EnglishStrings = AppStrings(
             AudioQualityPreset.STANDARD -> "Standard"
             AudioQualityPreset.HIGH -> "High"
             AudioQualityPreset.ULTRA -> "Ultra"
+        }
+    },
+    videoQualityLabel = { preset ->
+        when (preset) {
+            VideoQualityPreset.LOW -> "Low (480p)"
+            VideoQualityPreset.MEDIUM -> "Medium (720p)"
+            VideoQualityPreset.HIGH -> "High (1080p)"
         }
     },
     formatError = { code ->
@@ -562,6 +603,7 @@ val PersianStrings = AppStrings(
     voiceMessageLabel = "پیام صوتی",
     attachmentLabel = "فایل پیوست",
     voiceCall = "تماس صوتی",
+    videoCall = "تماس تصویری",
     message = "پیام",
     moreOptions = "گزینه‌های بیشتر",
     renameLocal = "ویرایش نام",
@@ -685,6 +727,7 @@ val PersianStrings = AppStrings(
     notificationsToggle = "نمایش اعلان پیام‌ها و تماس‌های بی‌پاسخ",
     autoDownloadVoiceToggle = "دانلود خودکار پیام‌های صوتی",
     audioQualitySection = "کیفیت صدای تماس",
+    videoQualitySection = "کیفیت تماس تصویری",
     batterySection = "پایداری پس‌زمینه",
     batteryExemptStatus = "xMessenger از محدودیت باتری معاف است.",
     batteryRequestHint = "برای دریافت فوری تماس‌ها و پیام‌ها، محدودیت باتری را بردارید.",
@@ -702,7 +745,7 @@ val PersianStrings = AppStrings(
     backupReadyBody = "فایل بکاپ را ذخیره یا در جای امن کپی کنید.",
     saveFile = "ذخیره فایل",
     aboutSection = "درباره xMessenger",
-    aboutBody = "نسخه ۰.۶.۰ • تماس‌ها، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند.",
+    aboutBody = "نسخه ۰.۷.۰ • تماس‌های صوتی و تصویری، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند.",
     serverSavedMsg = "آدرس سرور ذخیره شد. در حال اتصال مجدد...",
     serverInvalidMsg = "آدرس سرور نامعتبر است (باید با https:// شروع شود).",
     pinDisabledMsg = "پین اختیاری پاک شد.",
@@ -712,6 +755,7 @@ val PersianStrings = AppStrings(
     backupRestoredMsg = { "حساب $it بازیابی شد." },
     connectionFailedMsg = "برقراری ارتباط با سرور ممکن نشد. اتصال اینترنت را بررسی کنید.",
     incomingCall = "تماس صوتی ورودی",
+    incomingVideoCall = "تماس تصویری ورودی",
     calling = "در حال تماس...",
     ringing = "در حال زنگ خوردن...",
     connecting = "در حال اتصال...",
@@ -728,7 +772,20 @@ val PersianStrings = AppStrings(
     speaker = "بلندگو",
     earpiece = "گوشی",
     hangUp = "پایان",
+    cameraOn = "دوربین",
+    cameraOff = "قطع تصویر",
+    switchCamera = "چرخش",
+    switchToVideo = "تصویری",
+    cameraOffRemote = "دوربین خاموش است",
+    cameraPermissionTitle = "دسترسی به دوربین",
+    cameraPermissionBody = "برای تماس تصویری نیاز به دسترسی دوربین است. تصویر به‌صورت سرتاسری رمزنگاری می‌شود.",
+    videoUpgradeRequestTitle = "تبدیل به تماس تصویری؟",
+    videoUpgradeRequestBody = { "$it درخواست فعال کردن تصویر دارد." },
+    videoUpgradeWaiting = "در انتظار پذیرش تماس تصویری...",
+    videoUpgradeDeclined = "درخواست تماس تصویری رد شد",
+    turnOnVideo = "فعال کردن تصویر",
     encryptedCallBadge = "تماس رمزنگاری‌شده سرتاسری",
+    encryptedVideoCallBadge = "تماس تصویری رمزنگاری‌شده",
     leaveVoicePrompt = "می‌خواهید یک پیام صوتی خصوصی بگذارید؟",
     activeCallBanner = { "بازگشت به تماس با $it" },
     notifPermissionHint = "برای باخبر شدن از پیام‌ها و تماس‌های جدید، اعلان‌ها را فعال کنید.",
@@ -757,6 +814,13 @@ val PersianStrings = AppStrings(
             AudioQualityPreset.STANDARD -> "استاندارد"
             AudioQualityPreset.HIGH -> "باکیفیت"
             AudioQualityPreset.ULTRA -> "حداکثری"
+        }
+    },
+    videoQualityLabel = { preset ->
+        when (preset) {
+            VideoQualityPreset.LOW -> "کم (۴۸۰p)"
+            VideoQualityPreset.MEDIUM -> "متوسط (۷۲۰p)"
+            VideoQualityPreset.HIGH -> "بالا (۱۰۸۰p)"
         }
     },
     formatError = { code ->

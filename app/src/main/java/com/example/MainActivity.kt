@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var pendingChatStartVoice by mutableStateOf(false)
     private var openVoicemailRequest by mutableStateOf(false)
     private var pendingCallTargetPeer by mutableStateOf<String?>(null)
+    private var pendingCallIsVideo by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,8 +91,25 @@ class MainActivity : ComponentActivity() {
             ) { granted ->
                 val target = pendingCallTargetPeer
                 pendingCallTargetPeer = null
+                pendingCallIsVideo = false
                 if (granted && !target.isNullOrBlank()) {
-                    callSessionManager.startOutgoingCall(target)
+                    callSessionManager.startOutgoingCall(target, isVideo = false)
+                }
+            }
+
+            val videoCallPermissionsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                val target = pendingCallTargetPeer
+                val wantsVideo = pendingCallIsVideo
+                pendingCallTargetPeer = null
+                pendingCallIsVideo = false
+                val hasMic = results[Manifest.permission.RECORD_AUDIO] == true ||
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val hasCam = results[Manifest.permission.CAMERA] == true ||
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                if (hasMic && !target.isNullOrBlank()) {
+                    callSessionManager.startOutgoingCall(target, isVideo = wantsVideo && hasCam)
                 }
             }
 
@@ -137,16 +155,34 @@ class MainActivity : ComponentActivity() {
                     onRegistered = {
                         RelayConnectionService.start(applicationContext)
                     },
-                    onInitiateCall = { peerCode ->
+                    onInitiateCall = { peerCode, isVideo ->
                         val hasMic = ContextCompat.checkSelfPermission(
                             this@MainActivity,
                             Manifest.permission.RECORD_AUDIO,
                         ) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic) {
-                            callSessionManager.startOutgoingCall(peerCode)
+                        val hasCam = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (isVideo) {
+                            if (hasMic && hasCam) {
+                                callSessionManager.startOutgoingCall(peerCode, isVideo = true)
+                            } else {
+                                pendingCallTargetPeer = peerCode
+                                pendingCallIsVideo = true
+                                val needed = mutableListOf<String>()
+                                if (!hasMic) needed.add(Manifest.permission.RECORD_AUDIO)
+                                if (!hasCam) needed.add(Manifest.permission.CAMERA)
+                                videoCallPermissionsLauncher.launch(needed.toTypedArray())
+                            }
                         } else {
-                            pendingCallTargetPeer = peerCode
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            if (hasMic) {
+                                callSessionManager.startOutgoingCall(peerCode, isVideo = false)
+                            } else {
+                                pendingCallTargetPeer = peerCode
+                                pendingCallIsVideo = false
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         }
                     },
                     onOpenActiveCall = {

@@ -23,6 +23,17 @@ enum class AudioQualityPreset(val opusBitrateBps: Int) {
     ULTRA(48_000),
 }
 
+enum class VideoQualityPreset(
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val maxBitrateBps: Int,
+) {
+    LOW(width = 640, height = 480, fps = 24, maxBitrateBps = 600_000),
+    MEDIUM(width = 1280, height = 720, fps = 30, maxBitrateBps = 1_500_000),
+    HIGH(width = 1920, height = 1080, fps = 30, maxBitrateBps = 3_000_000),
+}
+
 enum class ThemeMode {
     DARK,
     LIGHT,
@@ -110,6 +121,7 @@ data class AppSettings(
     val notificationsEnabled: Boolean = true,
     val autoDownloadVoice: Boolean = true,
     val audioQuality: AudioQualityPreset = AudioQualityPreset.STANDARD,
+    val videoQuality: VideoQualityPreset = VideoQualityPreset.MEDIUM,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentColor: AccentColorOption = AccentColorOption.TEAL,
     val language: AppLanguage = AppLanguage.EN,
@@ -129,6 +141,9 @@ class AppPreferences @Inject constructor(
             audioQuality = prefs[KEY_AUDIO_QUALITY]
                 ?.let { name -> AudioQualityPreset.entries.firstOrNull { it.name == name } }
                 ?: AudioQualityPreset.STANDARD,
+            videoQuality = prefs[KEY_VIDEO_QUALITY]
+                ?.let { name -> VideoQualityPreset.entries.firstOrNull { it.name == name } }
+                ?: VideoQualityPreset.MEDIUM,
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
                 ?: ThemeMode.DARK,
@@ -154,6 +169,10 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_AUDIO_QUALITY] = preset.name }
     }
 
+    suspend fun setVideoQuality(preset: VideoQualityPreset) {
+        dataStore.edit { it[KEY_VIDEO_QUALITY] = preset.name }
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
@@ -174,6 +193,7 @@ class AppPreferences @Inject constructor(
         private val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         private val KEY_AUTO_DOWNLOAD_VOICE = booleanPreferencesKey("auto_download_voice")
         private val KEY_AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        private val KEY_VIDEO_QUALITY = stringPreferencesKey("video_quality")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_COLOR = stringPreferencesKey("accent_color")
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -86,6 +87,7 @@ import com.example.core.data.prefs.AccentColorOption
 import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
+import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.service.RelayConnectionService
 import com.example.core.util.BatteryOptimizationHelper
 import com.example.ui.i18n.LocalAppLanguage
@@ -321,6 +323,25 @@ fun SettingsScreen(
                                 selected = settings.audioQuality == preset,
                                 onClick = { viewModel.setAudioQuality(preset) },
                                 label = { Text(strings.audioQualityLabel(preset)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Video Call Quality (480p / 720p / 1080p)
+            item {
+                SettingsSectionCard(icon = Icons.Rounded.Videocam, title = strings.videoQualitySection) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        VideoQualityPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = settings.videoQuality == preset,
+                                onClick = { viewModel.setVideoQuality(preset) },
+                                label = { Text(strings.videoQualityLabel(preset)) },
+                                modifier = Modifier.testTag("video_quality_${preset.name.lowercase()}"),
                             )
                         }
                     }

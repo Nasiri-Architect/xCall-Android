@@ -2,6 +2,27 @@
 
 All notable changes to **xMessenger** are documented in this file.
 
+## [0.7.0] - 2026-12-19
+- **Previous version:** `0.6.0`
+- **Category:** MINOR (Live WebRTC Video Calling, Quality Presets & Mid-Call Voice-to-Video Upgrade)
+
+### Added
+- **Live WebRTC Video Calling:** Extended `WebRtcAudioClient` and `CallSessionManager` with hardware-accelerated `DefaultVideoEncoderFactory` / `DefaultVideoDecoderFactory`, shared `EglBase`, front-preferred `Camera2Enumerator` (with `Camera1Enumerator` fallback), camera on/off toggle (stops/starts capturer cleanly), and live front/back camera switching.
+- **3 Video Quality Presets in Settings:** Added `VideoQualityPreset` (`LOW`: `640×480 @ 24fps`, `600 kbps`; `MEDIUM` default: `1280×720 @ 30fps`, `1.5 Mbps`; `HIGH`: `1920×1080 @ 30fps`, `3.0 Mbps`) persisted in DataStore and selectable in Settings.
+- **Glare-Free Mid-Call Voice → Video Upgrade:** Negotiates a reliable ordered DTLS-encrypted WebRTC DataChannel (`xmessenger_ctrl`) on every call to exchange `video_upgrade_request`, `video_upgrade_accept`, `video_upgrade_decline`, `reneg_offer`, `reneg_answer`, and `camera_state` messages with zero `RelayServer v1.1.0` changes required.
+- **Video Call Interface & Permissions:**
+  - Updated `CallScreen` with full-screen remote `SurfaceViewRenderer`, gradient readability scrims, mirrored rounded-corner local PiP preview (`setZOrderMediaOverlay(true)`, tap to flip camera), remote camera-off fallback overlay, incoming mid-call video upgrade banner, waiting chip, and video control bar.
+  - Updated `CallActivity` and `MainActivity` to handle runtime `CAMERA` + `RECORD_AUDIO` permissions.
+  - Updated `CallForegroundService` (`phoneCall|microphone|camera`) and `NotificationHelper` for incoming/active video call notifications.
+  - Added Video Call buttons in `ChatScreen` TopAppBar, `DialerScreen` action row and contact rows, and `HomeScreen` contact overflow menu.
+
+### Changed
+- Bumped `versionCode = 7`, `versionName = "0.7.0"`.
+- Removed unused `org.gradle.toolchains.foojay-resolver-convention` plugin from `settings.gradle.kts` to fix GitHub Actions Gradle 9.3.1 builds.
+
+### Known Limitations
+- `RelayServer v1.1.0` does not yet provide native `call:renegotiate` or ICE restart signaling across Wi-Fi ↔ cellular handoffs (mid-call voice-to-video upgrade uses the active peer DataChannel instead).
+
 ## [0.6.0] - 2026-12-19
 - **Previous version:** `0.5.0`
 - **Category:** MINOR (xMessenger Rebrand, Custom Icon, Groups, Channels, Stories, Donut Upload Progress & Media Management)

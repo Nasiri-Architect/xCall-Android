@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -98,7 +99,7 @@ fun HamAvaApp(
     openVoicemailRequest: Boolean,
     onConsumeDeepLinks: () -> Unit,
     onRegistered: () -> Unit,
-    onInitiateCall: (peerCode: String) -> Unit,
+    onInitiateCall: (peerCode: String, isVideo: Boolean) -> Unit,
     onOpenActiveCall: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -211,7 +212,7 @@ fun HamAvaApp(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Call,
+                                imageVector = if (activeCallState.isVideoCall) Icons.Rounded.Videocam else Icons.Rounded.Call,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -291,13 +292,15 @@ fun HamAvaApp(
                                     onOpenGroup = { groupId ->
                                         navController.navigate(HamAvaRoutes.groupRoute(groupId))
                                     },
-                                    onInitiateCall = onInitiateCall,
+                                    onInitiateCall = { peer -> onInitiateCall(peer, false) },
+                                    onInitiateVideoCall = { peer -> onInitiateCall(peer, true) },
                                 )
                             }
 
                             composable(HamAvaRoutes.DIALER) {
                                 DialerScreen(
-                                    onInitiateCall = onInitiateCall,
+                                    onInitiateCall = { peer -> onInitiateCall(peer, false) },
+                                    onInitiateVideoCall = { peer -> onInitiateCall(peer, true) },
                                     onOpenChat = { code ->
                                         navController.navigate(HamAvaRoutes.chatRoute(code, false))
                                     },
@@ -309,7 +312,7 @@ fun HamAvaApp(
                                     onOpenChat = { peerCode, startVoice ->
                                         navController.navigate(HamAvaRoutes.chatRoute(peerCode, startVoice))
                                     },
-                                    onInitiateCall = onInitiateCall,
+                                    onInitiateCall = { peer -> onInitiateCall(peer, false) },
                                 )
                             }
 
@@ -333,7 +336,8 @@ fun HamAvaApp(
                                     peerCode = peerCode,
                                     startVoiceRecord = startVoice,
                                     onBack = { navController.popBackStack() },
-                                    onInitiateCall = onInitiateCall,
+                                    onInitiateCall = { peer -> onInitiateCall(peer, false) },
+                                    onInitiateVideoCall = { peer -> onInitiateCall(peer, true) },
                                 )
                             }
 

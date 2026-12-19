@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,6 +117,7 @@ fun ChatScreen(
     startVoiceRecord: Boolean,
     onBack: () -> Unit,
     onInitiateCall: (String) -> Unit,
+    onInitiateVideoCall: (String) -> Unit,
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
@@ -238,6 +240,12 @@ fun ChatScreen(
                             contentDescription = strings.mediaManager,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    IconButton(
+                        onClick = { onInitiateVideoCall(peerCode) },
+                        modifier = Modifier.testTag("chat_video_call_button"),
+                    ) {
+                        Icon(Icons.Rounded.Videocam, contentDescription = strings.videoCall, tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(
                         onClick = { onInitiateCall(peerCode) },

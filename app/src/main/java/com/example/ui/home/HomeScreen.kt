@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -123,6 +124,7 @@ fun HomeScreen(
     onOpenChat: (peerCode: String, startVoiceRecord: Boolean) -> Unit,
     onOpenGroup: (groupId: String) -> Unit,
     onInitiateCall: (peerCode: String) -> Unit,
+    onInitiateVideoCall: (peerCode: String) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -309,6 +311,7 @@ fun HomeScreen(
                                 unreadCount = state.unreadCountsByPeer[contact.code] ?: 0,
                                 onOpenChat = { onOpenChat(contact.code, false) },
                                 onCall = { onInitiateCall(contact.code) },
+                                onVideoCall = { onInitiateVideoCall(contact.code) },
                                 onRename = { renameTarget = contact },
                                 onBlock = { viewModel.blockContact(contact.code) },
                                 onDelete = { viewModel.deleteContact(contact.code) },
@@ -888,6 +891,7 @@ private fun ContactRowCard(
     unreadCount: Int,
     onOpenChat: () -> Unit,
     onCall: () -> Unit,
+    onVideoCall: () -> Unit,
     onRename: () -> Unit,
     onBlock: () -> Unit,
     onDelete: () -> Unit,
@@ -1033,6 +1037,11 @@ private fun ContactRowCard(
                     Icon(Icons.Rounded.MoreVert, contentDescription = strings.moreOptions)
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(strings.videoCall) },
+                        leadingIcon = { Icon(Icons.Rounded.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { menuExpanded = false; onVideoCall() },
+                    )
                     DropdownMenuItem(
                         text = { Text(strings.renameLocal) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },

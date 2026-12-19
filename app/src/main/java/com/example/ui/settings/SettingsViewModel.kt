@@ -10,6 +10,7 @@ import com.example.core.data.prefs.AppPreferences
 import com.example.core.data.prefs.AppSettings
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
+import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.data.repository.IdentityRepository
 import com.example.core.network.ApiResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -123,6 +124,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setAudioQuality(preset: AudioQualityPreset) {
         viewModelScope.launch { appPreferences.setAudioQuality(preset) }
+    }
+
+    fun setVideoQuality(preset: VideoQualityPreset) {
+        viewModelScope.launch { appPreferences.setVideoQuality(preset) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
