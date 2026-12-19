@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">هم‌آوا</string>
+    <string name="stage_two_badge">مرحله ۲ از ۴ — داده و سرویس پس‌زمینه</string>
+    <string name="stage_two_title">هسته داده و WebSocket آماده است</string>
+    <string name="stage_two_subtitle">دیتابیس Room، Repositoryها، سرویس دائمی پس‌زمینه با Exponential Backoff، BootReceiver و صف آفلاین با deduplication پیاده‌سازی شدند.</string>
+    <string name="default_server_label">آدرس پیش‌فرض سرور</string>
+    <string name="crypto_engine_label">موتور رمزنگاری</string>
+    <string name="crypto_engine_value">Ed25519 + X25519 + XChaCha20-Poly1305</string>
+    <string name="keystore_status_label">وضعیت Android Keystore</string>
+    <string name="keystore_status_ok">آماده و فعال (AES-256-GCM)</string>
+    <string name="room_status_label">دیتابیس محلی Room</string>
+    <string name="room_status_value">۶ جدول فعال (مخاطبین، پیام‌ها، تماس‌ها و صف آفلاین)</string>
+    <string name="next_stage_hint">برای پیاده‌سازی مرحله ۳ (ViewModelها، تمام صفحه‌های Compose با RTL و وزیرمتن، ضبط و پخش OGG/OPUS و مدیریت مخاطبین/تنظیمات)، «ادامه» را ارسال کنید.</string>
+</resources>

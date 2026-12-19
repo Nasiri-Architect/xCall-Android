@@ -1,0 +1,232 @@
+// app/src/main/java/com/example/ui/chat/ChatViewModel.kt
+package com.example.ui.chat
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.audio.OggOpusRecorder
+import com.example.core.audio.RecordedVoiceClip
+import com.example.core.audio.RecorderState
+import com.example.core.audio.VoicePlaybackState
+import com.example.core.audio.VoicePlayerController
+import com.example.core.crypto.CryptoResult
+import com.example.core.data.db.ContactEntity
+import com.example.core.data.db.MessageEntity
+import com.example.core.data.repository.ContactsRepository
+import com.example.core.data.repository.MessagingRepository
+import com.example.core.data.repository.SendMessageResult
+import com.example.core.util.FormatUtils
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import java.io.File
+import javax.inject.Inject
+
+data class ChatUiState(
+    val peerCode: String = "",
+    val peerContact: ContactEntity? = null,
+    val messages: List<MessageEntity> = emptyList(),
+    val inputText: String = "",
+    val isSending: Boolean = false,
+    val downloadingMessageIds: Set<Long> = emptySet(),
+    val voiceDraft: RecordedVoiceClip? = null,
+    val errorMessage: String? = null,
+)
+
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val messagingRepository: MessagingRepository,
+    private val contactsRepository: ContactsRepository,
+    private val recorder: OggOpusRecorder,
+    private val playerController: VoicePlayerController,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ChatUiState())
+    val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    val recorderState: StateFlow<RecorderState> = recorder.state
+    val playbackState: StateFlow<VoicePlaybackState> = playerController.state
+
+    private var boundPeerCode: String? = null
+
+    fun bindPeer(peerCode: String) {
+        if (boundPeerCode == peerCode) return
+        boundPeerCode = peerCode
+        _uiState.value = _uiState.value.copy(peerCode = peerCode)
+
+        contactsRepository.observeContact(peerCode)
+            .onEach { contact ->
+                _uiState.value = _uiState.value.copy(peerContact = contact)
+            }
+            .launchIn(viewModelScope)
+
+        messagingRepository.observeConversation(peerCode)
+            .onEach { list ->
+                _uiState.value = _uiState.value.copy(messages = list)
+            }
+            .launchIn(viewModelScope)
+
+        viewModelScope.launch {
+            messagingRepository.markConversationRead(peerCode)
+        }
+    }
+
+    fun onInputChanged(value: String) {
+        _uiState.value = _uiState.value.copy(inputText = value)
+    }
+
+    fun sendText() {
+        val peer = boundPeerCode ?: return
+        val text = _uiState.value.inputText.trim()
+        if (text.isEmpty()) return
+        _uiState.value = _uiState.value.copy(inputText = "", isSending = true)
+
+        viewModelScope.launch {
+            when (val res = messagingRepository.sendTextMessage(peer, text)) {
+                is SendMessageResult.Failed -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSending = false,
+                        errorMessage = FormatUtils.formatErrorFa(res.errorCode),
+                    )
+                }
+                else -> {
+                    _uiState.value = _uiState.value.copy(isSending = false)
+                }
+            }
+        }
+    }
+
+    fun sendMediaUri(uri: Uri) {
+        val peer = boundPeerCode ?: return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSending = true)
+            when (val res = messagingRepository.sendFileOrImageFromUri(peer, uri)) {
+                is SendMessageResult.Failed -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSending = false,
+                        errorMessage = FormatUtils.formatErrorFa(res.errorCode),
+                    )
+                }
+                else -> _uiState.value = _uiState.value.copy(isSending = false)
+            }
+        }
+    }
+
+    fun startVoiceRecording(locked: Boolean = false) {
+        playerController.pause()
+        discardVoiceDraft()
+        val ok = recorder.startRecording(locked = locked)
+        if (!ok) {
+            _uiState.value = _uiState.value.copy(errorMessage = "شروع ضبط صدا ناموفق بود. دسترسی میکروفون را بررسی کنید.")
+        }
+    }
+
+    fun lockVoiceRecording() {
+        recorder.lockRecording()
+    }
+
+    fun stopRecordingForPreview() {
+        val clip = recorder.stopAndKeep()
+        if (clip != null) {
+            _uiState.value = _uiState.value.copy(voiceDraft = clip)
+        }
+    }
+
+    fun cancelRecording() {
+        recorder.cancelRecording()
+    }
+
+    fun toggleDraftPlayback() {
+        val draft = _uiState.value.voiceDraft ?: return
+        playerController.togglePlay(DRAFT_PLAY_KEY, draft.file)
+    }
+
+    fun discardVoiceDraft() {
+        val currentDraft = _uiState.value.voiceDraft ?: return
+        if (playerController.state.value.activeKey == DRAFT_PLAY_KEY) {
+            playerController.stop()
+        }
+        currentDraft.file.delete()
+        _uiState.value = _uiState.value.copy(voiceDraft = null)
+    }
+
+    fun sendVoiceDraft() {
+        val peer = boundPeerCode ?: return
+        val draft = _uiState.value.voiceDraft ?: return
+        if (playerController.state.value.activeKey == DRAFT_PLAY_KEY) {
+            playerController.stop()
+        }
+        _uiState.value = _uiState.value.copy(isSending = true, voiceDraft = null)
+
+        viewModelScope.launch {
+            val res = messagingRepository.sendVoiceMessage(peer, draft.file, draft.durationMs)
+            draft.file.delete()
+            if (res is SendMessageResult.Failed) {
+                _uiState.value = _uiState.value.copy(
+                    isSending = false,
+                    errorMessage = FormatUtils.formatErrorFa(res.errorCode),
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(isSending = false)
+            }
+        }
+    }
+
+    fun playOrDownloadVoice(message: MessageEntity) {
+        val localFile = message.localFilePath?.let { File(it) }
+        if (localFile != null && localFile.exists() && localFile.length() > 0L) {
+            playerController.togglePlay("msg_${message.localId}", localFile)
+            return
+        }
+        downloadBlob(message.localId, autoPlayAfter = true)
+    }
+
+    fun downloadBlob(localId: Long, autoPlayAfter: Boolean = false) {
+        if (_uiState.value.downloadingMessageIds.contains(localId)) return
+        _uiState.value = _uiState.value.copy(
+            downloadingMessageIds = _uiState.value.downloadingMessageIds + localId,
+        )
+        viewModelScope.launch {
+            when (val res = messagingRepository.downloadAndDecryptBlob(localId)) {
+                is CryptoResult.Success -> {
+                    if (autoPlayAfter) {
+                        playerController.togglePlay("msg_$localId", res.value)
+                    }
+                }
+                is CryptoResult.Failure -> {
+                    _uiState.value = _uiState.value.copy(
+                        errorMessage = FormatUtils.formatErrorFa(res.reason),
+                    )
+                }
+            }
+            _uiState.value = _uiState.value.copy(
+                downloadingMessageIds = _uiState.value.downloadingMessageIds - localId,
+            )
+        }
+    }
+
+    fun seekVoice(key: String, positionMs: Long) {
+        playerController.seekTo(key, positionMs)
+    }
+
+    fun cyclePlaybackSpeed() {
+        playerController.cycleSpeed()
+    }
+
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    override fun onCleared() {
+        recorder.cancelRecording()
+        super.onCleared()
+    }
+
+    companion object {
+        const val DRAFT_PLAY_KEY = "voice_draft_preview"
+    }
+}

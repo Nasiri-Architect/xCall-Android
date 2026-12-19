@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="hamava_secure_identity.xml" />
+    <exclude domain="database" path="hamava.db" />
+    <exclude domain="database" path="hamava.db-wal" />
+    <exclude domain="database" path="hamava.db-shm" />
+    <exclude domain="file" path="encrypted_blobs" />
+</full-backup-content>

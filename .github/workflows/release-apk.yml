@@ -1,0 +1,215 @@
+# .github/workflows/release-apk.yml
+name: Build Multi-ABI APKs & Publish Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Optional release tag (e.g., v0.3.0). Leave empty for auto tag."
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark release as prerelease"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build Multi-ABI Android APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    env:
+      KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine and validate version and release tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION=$(grep -E 'versionName\s*=\s*"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer versionName in app/build.gradle.kts: '$APP_VERSION'"
+            exit 1
+          fi
+
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag '$TAG' does not match SemVer format vMAJOR.MINOR.PATCH"
+              exit 1
+            fi
+            PRERELEASE="false"
+          else
+            INPUT_TAG="${{ inputs.tag_name }}"
+            if [[ -n "$INPUT_TAG" ]]; then
+              TAG="$INPUT_TAG"
+            else
+              TAG="v${APP_VERSION}-build.${{ github.run_number }}"
+            fi
+            PRERELEASE="${{ inputs.prerelease }}"
+          fi
+
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$APP_VERSION, tag=$TAG, prerelease=$PRERELEASE"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platform-tools" "build-tools;35.0.0" || true
+          sdkmanager "platforms;android-37" || sdkmanager "platforms;android-36" || true
+
+      - name: Set up Gradle (caching disabled to avoid storage usage)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: Configure signing mode
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_BASE64}" && -n "${STORE_PASSWORD}" && -n "${KEY_PASSWORD}" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${KEYSTORE_PATH}"
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=:app:assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "signed_mode=release" >> "$GITHUB_OUTPUT"
+            echo "Using release keystore from GitHub Secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "${{ github.workspace }}/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=:app:assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "signed_mode=debug" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release keystore secrets not set. Falling back to debug-signed APKs."
+          fi
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build multi-ABI APKs
+        run: ./gradlew ${{ steps.signing.outputs.gradle_task }} -PenableAbiSplits=true --no-daemon
+
+      - name: Package and rename APKs by architecture
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TYPE="${{ steps.signing.outputs.build_type }}"
+          VERSION="${{ steps.version.outputs.app_version }}"
+          OUT_DIR="app/build/outputs/apk/${BUILD_TYPE}"
+          DIST_DIR="dist"
+          rm -rf "$DIST_DIR"
+          mkdir -p "$DIST_DIR"
+
+          echo "Files generated in $OUT_DIR:"
+          ls -lh "$OUT_DIR"
+
+          for ARCH in arm64-v8a armeabi-v7a x86_64 universal; do
+            SRC=$(find "$OUT_DIR" -maxdepth 1 -name "*${ARCH}*.apk" | head -n1 || true)
+            if [[ -n "$SRC" && -f "$SRC" ]]; then
+              DEST="${DIST_DIR}/HamAva-${VERSION}-Android-${ARCH}.apk"
+              cp "$SRC" "$DEST"
+              echo "Packaged: $DEST"
+            else
+              echo "::warning::APK for architecture '${ARCH}' not found in $OUT_DIR"
+            fi
+          done
+
+          APK_COUNT=$(find "$DIST_DIR" -name "*.apk" | wc -l)
+          if [[ "$APK_COUNT" -eq 0 ]]; then
+            echo "::error::No APKs were generated!"
+            exit 1
+          fi
+
+          (cd "$DIST_DIR" && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh "$DIST_DIR"
+
+      - name: Build release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.app_version }}"
+          SIGNED="${{ steps.signing.outputs.signed_mode }}"
+          {
+            echo "## HamAva v${VERSION}"
+            echo ""
+            echo "Automated multi-architecture Android APK build published directly to GitHub Releases (no Actions artifact storage used)."
+            echo ""
+            if [[ "$SIGNED" == "release" ]]; then
+              echo "- **Signing:** Release keystore (GitHub Secrets)"
+            else
+              echo "- **Signing:** Debug-signed fallback (add \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` secrets for production release signing)"
+            fi
+            echo "- **Included Architectures:** \`arm64-v8a\`, \`armeabi-v7a\`, \`x86_64\`, \`universal\`"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > dist/RELEASE_NOTES.md
+
+      - name: Publish APKs directly to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: HamAva ${{ steps.version.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          draft: false
+          make_latest: ${{ steps.version.outputs.prerelease != 'true' && 'true' || 'false' }}
+          files: |
+            dist/HamAva-*.apk
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up temporary keystore files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${KEYSTORE_PATH}" "${{ github.workspace }}/debug.keystore"

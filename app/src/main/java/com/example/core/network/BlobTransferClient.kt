@@ -1,0 +1,156 @@
+// app/src/main/java/com/example/core/network/BlobTransferClient.kt
+package com.example.core.network
+
+import android.content.Context
+import com.example.core.crypto.SecureIdentityStore
+import com.example.core.model.BlobUploadResponse
+import com.example.core.model.DownloadedBlob
+import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Handles raw binary encrypted blob uploads and downloads against RelayServer v1.1.0.
+ *
+ * - POST /blobs uses raw application/octet-stream (NOT multipart/form-data) with
+ *   headers X-Recipient and X-Blob-Kind (file|voice).
+ * - GET /blobs/{id} streams ciphertext straight to local storage BEFORE returning,
+ *   because the server deletes each blob immediately after download completes.
+ */
+@Singleton
+class BlobTransferClient @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val okHttpClient: OkHttpClient,
+    private val identityStore: SecureIdentityStore,
+    private val moshi: Moshi,
+) {
+    private val uploadAdapter by lazy { moshi.adapter(BlobUploadResponse::class.java) }
+    private val encryptedBlobDir: File by lazy {
+        File(context.filesDir, BLOB_DIR_NAME).apply { mkdirs() }
+    }
+
+    suspend fun uploadEncryptedBlob(
+        recipientCode: String,
+        kind: BlobKind,
+        encryptedBytes: ByteArray,
+    ): ApiResult<BlobUploadResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = ServerUrlValidator.normalizeHttpsBaseUrl(identityStore.getServerBaseUrl())
+            ?: return@withContext ApiResult.HttpError(400, "invalid_server_url")
+        val token = identityStore.currentAuthToken()
+            ?: return@withContext ApiResult.HttpError(401, "missing_auth_token")
+
+        val request = Request.Builder()
+            .url("$baseUrl/blobs")
+            .header("Authorization", "Bearer $token")
+            .header("X-Recipient", recipientCode)
+            .header("X-Blob-Kind", kind.wireValue)
+            .post(encryptedBytes.toRequestBody(OCTET_STREAM))
+            .build()
+
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string()
+                if (response.isSuccessful && !rawBody.isNullOrBlank()) {
+                    val parsed = uploadAdapter.fromJson(rawBody)
+                        ?: return@withContext ApiResult.HttpError(response.code, "invalid_blob_response")
+                    ApiResult.Success(parsed, response.code)
+                } else {
+                    val err = parseErrorCode(moshi, rawBody) ?: "http_${response.code}"
+                    ApiResult.HttpError(response.code, err)
+                }
+            }
+        } catch (io: IOException) {
+            ApiResult.NetworkError(io)
+        } catch (t: Throwable) {
+            ApiResult.NetworkError(t)
+        }
+    }
+
+    suspend fun downloadEncryptedBlobToDisk(
+        blobId: String,
+    ): ApiResult<DownloadedBlob> = withContext(Dispatchers.IO) {
+        val safeId = sanitizeBlobId(blobId)
+            ?: return@withContext ApiResult.HttpError(400, "invalid_blob_id")
+        val baseUrl = ServerUrlValidator.normalizeHttpsBaseUrl(identityStore.getServerBaseUrl())
+            ?: return@withContext ApiResult.HttpError(400, "invalid_server_url")
+        val token = identityStore.currentAuthToken()
+            ?: return@withContext ApiResult.HttpError(401, "missing_auth_token")
+
+        val request = Request.Builder()
+            .url("$baseUrl/blobs/$safeId")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        val tempFile = File(encryptedBlobDir, "${safeId}.part")
+        val finalFile = File(encryptedBlobDir, "${safeId}.enc")
+
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val rawError = response.body?.string()
+                    val err = parseErrorCode(moshi, rawError) ?: "http_${response.code}"
+                    return@withContext ApiResult.HttpError(response.code, err)
+                }
+                val body = response.body
+                    ?: return@withContext ApiResult.HttpError(response.code, "empty_blob_body")
+
+                body.byteStream().use { input ->
+                    tempFile.outputStream().use { output ->
+                        input.copyTo(output, bufferSize = STREAM_BUFFER_SIZE)
+                    }
+                }
+                if (finalFile.exists()) finalFile.delete()
+                if (!tempFile.renameTo(finalFile)) {
+                    tempFile.copyTo(finalFile, overwrite = true)
+                    tempFile.delete()
+                }
+                ApiResult.Success(
+                    DownloadedBlob(
+                        blobId = safeId,
+                        localEncryptedFile = finalFile,
+                        kind = response.header("X-Blob-Kind"),
+                        senderCode = response.header("X-Blob-Sender"),
+                        contentLength = finalFile.length(),
+                    ),
+                    response.code,
+                )
+            }
+        } catch (io: IOException) {
+            tempFile.delete()
+            ApiResult.NetworkError(io)
+        } catch (t: Throwable) {
+            tempFile.delete()
+            ApiResult.NetworkError(t)
+        }
+    }
+
+    private fun sanitizeBlobId(raw: String): String? {
+        return try {
+            UUID.fromString(raw.trim()).toString()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    enum class BlobKind(val wireValue: String) {
+        FILE("file"),
+        VOICE("voice"),
+    }
+
+    companion object {
+        private const val BLOB_DIR_NAME = "encrypted_blobs"
+        private const val STREAM_BUFFER_SIZE = 16 * 1024
+        private val OCTET_STREAM = "application/octet-stream".toMediaType()
+    }
+}
