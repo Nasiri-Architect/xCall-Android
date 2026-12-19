@@ -167,10 +167,10 @@ fun OnboardingScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Shield,
+                    painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_xmessenger_mark),
                     contentDescription = strings.appName,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(56.dp),
                 )
             }
 

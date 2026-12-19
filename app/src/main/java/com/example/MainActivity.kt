@@ -27,6 +27,7 @@ import com.example.core.data.prefs.AppSettings
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.repository.CallHistoryRepository
 import com.example.core.data.repository.MessagingRepository
+import com.example.core.data.repository.SocialRepository
 import com.example.core.service.NotificationHelper
 import com.example.core.service.RelayConnectionService
 import com.example.ui.call.CallActivity
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var messagingRepository: MessagingRepository
+
+    @Inject
+    lateinit var socialRepository: SocialRepository
 
     @Inject
     lateinit var callSessionManager: CallSessionManager
@@ -76,6 +80,8 @@ class MainActivity : ComponentActivity() {
             val unreadMissed by callHistoryRepository.observeUnreadMissedCount()
                 .collectAsStateWithLifecycle(initialValue = 0)
             val totalUnreadMessages by messagingRepository.observeTotalUnreadCount()
+                .collectAsStateWithLifecycle(initialValue = 0)
+            val totalGroupUnread by socialRepository.observeTotalGroupUnread()
                 .collectAsStateWithLifecycle(initialValue = 0)
             val activeCallState by callSessionManager.uiState.collectAsStateWithLifecycle()
 
@@ -118,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 HamAvaApp(
                     isRegistered = identity != null,
                     unreadMissedCount = unreadMissed,
-                    totalUnreadMessages = totalUnreadMessages,
+                    totalUnreadMessages = totalUnreadMessages + totalGroupUnread,
                     activeCallState = activeCallState,
                     pendingChatPeer = pendingChatPeer,
                     pendingChatStartVoice = pendingChatStartVoice,

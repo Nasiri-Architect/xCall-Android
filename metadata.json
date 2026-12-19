@@ -1,6 +1,6 @@
 {
-  "name": "xCall",
-  "description": "Private, minimal end-to-end encrypted voice calls and messaging for family and friends.",
+  "name": "xMessenger",
+  "description": "Private, end-to-end encrypted messaging, voice calls, groups, channels, and stories.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

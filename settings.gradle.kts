@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "xCall"
+rootProject.name = "xMessenger"
 
 include(":app")

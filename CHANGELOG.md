@@ -1,6 +1,31 @@
 # Changelog
 
-All notable changes to **xCall** are documented in this file.
+All notable changes to **xMessenger** are documented in this file.
+
+## [0.6.0] - 2026-12-19
+- **Previous version:** `0.5.0`
+- **Category:** MINOR (xMessenger Rebrand, Custom Icon, Groups, Channels, Stories, Donut Upload Progress & Media Management)
+
+### Added
+- **Groups & Broadcast Channels:** Create E2EE two-way **Groups** and one-way owner **Channels**, invite/add members, send text/photos/files/voice notes, edit/delete messages, and delete groups completely (`SocialRepository`, `GroupViewModel`, `GroupChatScreen`). Rides cleanly on existing `RelayServer v1.1.0` E2EE envelopes.
+- **24-Hour Ephemeral Stories:** Post text stories (5 background colors) and photo stories (zero-permission Photo Picker), view in the Home `StoriesBar` with unviewed ring indicators, open the full-screen `StoryViewerDialog` (progress bars, tap left/right, save photo, delete, reply), and auto-purge expired stories.
+- **Telegram/WhatsApp-Style Donut Upload Progress:** Streaming chunked upload progress in `BlobTransferClient` (`onProgress`) paired with immediate optimistic chat bubbles and animated `DonutUploadProgressOverlay` / `DonutUploadMiniProgress` rings showing `0%–100%`.
+- **Media Manager, Edit & Zero-Trace Delete:**
+  - Zero-permission `MediaStore` export (`Pictures/xMessenger`, `Music/xMessenger`, `Downloads/xMessenger`) via `MediaStorageHelper`.
+  - External file opening via `FileProvider` (`res/xml/file_paths.xml`).
+  - Best-effort secure zero-overwrite + `fsync` local file wiping before delete (`deleteMessageCompletely` for me or E2EE `ACTION_DELETE` for everyone).
+  - Outgoing message editing (`ACTION_EDIT`) with italic `Edited` indicator.
+  - Full-screen zoomable `FullScreenImageViewerDialog` and tabbed `MediaManagerSheet` (`Photos` / `Voice` / `Files`) in both direct chats and groups.
+- **Room Database v2:** Added `groups`, `group_messages`, `stories`, and `is_edited`/`edited_at` columns with non-destructive `MIGRATION_1_2`.
+
+### Changed
+- Renamed application everywhere visible from **xCall** to **xMessenger** (launcher label, metadata, Gradle root project name, notifications, UI strings, backup filename, GitHub Releases workflow).
+- Replaced adaptive launcher icon, legacy mipmap PNG icons (`mdpi`–`xxxhdpi`), and onboarding logo with the exact user-provided vector `<path>`.
+- Bumped `versionCode = 6`, `versionName = "0.6.0"`.
+
+### Known Limitations
+- Multi-member group and photo-story media fan out one encrypted blob per recipient over `RelayServer v1.1.0` with zero server modifications required.
+- `RelayServer v1.1.0` does not support mid-call SDP renegotiation for ICE restart.
 
 ## [0.5.0] - 2026-12-18
 - **Previous version:** `0.4.0`

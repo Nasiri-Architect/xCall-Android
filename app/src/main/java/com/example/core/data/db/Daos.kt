@@ -164,6 +164,15 @@ interface MessageDao {
     @Query("UPDATE messages SET is_read = 1 WHERE peer_code = :peerCode AND direction = 'incoming'")
     suspend fun markConversationRead(peerCode: String)
 
+    @Query("UPDATE messages SET text = :newText, is_edited = 1, edited_at = :editedAt WHERE local_id = :localId")
+    suspend fun updateEditedText(localId: Long, newText: String, editedAt: Long)
+
+    @Query("UPDATE messages SET text = :newText, is_edited = 1, edited_at = :editedAt WHERE server_msg_id = :targetId OR client_msg_id = :targetId")
+    suspend fun updateEditedTextByWireId(targetId: String, newText: String, editedAt: Long)
+
+    @Query("SELECT * FROM messages WHERE server_msg_id = :targetId OR client_msg_id = :targetId LIMIT 1")
+    suspend fun getByAnyWireId(targetId: String): MessageEntity?
+
     @Query("DELETE FROM messages WHERE peer_code = :peerCode")
     suspend fun deleteConversation(peerCode: String)
 
@@ -223,4 +232,94 @@ interface OutboxDao {
 
     @Query("DELETE FROM pending_event_acks WHERE ack_id = :ackId")
     suspend fun removeAck(ackId: String)
+}
+
+@Dao
+interface GroupDao {
+    @Query("SELECT * FROM groups ORDER BY last_message_time DESC, created_at DESC")
+    fun observeAll(): Flow<List<GroupEntity>>
+
+    @Query("SELECT * FROM groups WHERE group_id = :groupId LIMIT 1")
+    fun observeById(groupId: String): Flow<GroupEntity?>
+
+    @Query("SELECT * FROM groups WHERE group_id = :groupId LIMIT 1")
+    suspend fun getById(groupId: String): GroupEntity?
+
+    @Query("SELECT SUM(unread_count) FROM groups")
+    fun observeTotalUnreadCount(): Flow<Int?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(group: GroupEntity)
+
+    @Query("UPDATE groups SET last_message_preview = :preview, last_message_time = :time, unread_count = unread_count + :unreadDelta WHERE group_id = :groupId")
+    suspend fun updatePreview(groupId: String, preview: String, time: Long, unreadDelta: Int)
+
+    @Query("UPDATE groups SET unread_count = 0 WHERE group_id = :groupId")
+    suspend fun markRead(groupId: String)
+
+    @Query("UPDATE groups SET member_codes_csv = :csv WHERE group_id = :groupId")
+    suspend fun updateMembers(groupId: String, csv: String)
+
+    @Query("DELETE FROM groups WHERE group_id = :groupId")
+    suspend fun deleteById(groupId: String)
+}
+
+@Dao
+interface GroupMessageDao {
+    @Query("SELECT * FROM group_messages WHERE group_id = :groupId ORDER BY timestamp ASC, local_id ASC")
+    fun observeMessages(groupId: String): Flow<List<GroupMessageEntity>>
+
+    @Query("SELECT * FROM group_messages WHERE group_id = :groupId")
+    suspend fun getAllForGroup(groupId: String): List<GroupMessageEntity>
+
+    @Query("SELECT * FROM group_messages WHERE local_id = :localId LIMIT 1")
+    suspend fun getByLocalId(localId: Long): GroupMessageEntity?
+
+    @Query("SELECT * FROM group_messages WHERE msg_id = :msgId LIMIT 1")
+    suspend fun getByMsgId(msgId: String): GroupMessageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(message: GroupMessageEntity): Long
+
+    @Query("UPDATE group_messages SET status = :status WHERE local_id = :localId")
+    suspend fun updateStatus(localId: Long, status: String)
+
+    @Query("UPDATE group_messages SET text = :newText, is_edited = 1 WHERE msg_id = :msgId")
+    suspend fun updateEditedText(msgId: String, newText: String)
+
+    @Query("UPDATE group_messages SET local_file_path = :localPath, local_encrypted_blob_path = :encPath WHERE local_id = :localId")
+    suspend fun updateFilePaths(localId: Long, localPath: String?, encPath: String?)
+
+    @Query("DELETE FROM group_messages WHERE local_id = :localId")
+    suspend fun deleteByLocalId(localId: Long)
+
+    @Query("DELETE FROM group_messages WHERE msg_id = :msgId")
+    suspend fun deleteByMsgId(msgId: String)
+
+    @Query("DELETE FROM group_messages WHERE group_id = :groupId")
+    suspend fun deleteAllForGroup(groupId: String)
+}
+
+@Dao
+interface StoryDao {
+    @Query("SELECT * FROM stories WHERE expires_at > :now ORDER BY is_mine DESC, created_at DESC")
+    fun observeActiveStories(now: Long): Flow<List<StoryEntity>>
+
+    @Query("SELECT * FROM stories WHERE expires_at <= :now")
+    suspend fun getExpiredStories(now: Long): List<StoryEntity>
+
+    @Query("SELECT * FROM stories WHERE story_id = :storyId LIMIT 1")
+    suspend fun getById(storyId: String): StoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(story: StoryEntity)
+
+    @Query("UPDATE stories SET is_viewed = 1 WHERE story_id = :storyId")
+    suspend fun markViewed(storyId: String)
+
+    @Query("UPDATE stories SET local_file_path = :localPath, local_encrypted_blob_path = :encPath WHERE story_id = :storyId")
+    suspend fun updateFilePaths(storyId: String, localPath: String?, encPath: String?)
+
+    @Query("DELETE FROM stories WHERE story_id = :storyId")
+    suspend fun deleteById(storyId: String)
 }

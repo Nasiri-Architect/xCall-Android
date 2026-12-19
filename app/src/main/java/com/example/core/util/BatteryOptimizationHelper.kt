@@ -38,46 +38,46 @@ object BatteryOptimizationHelper {
             listOf(
                 OemBatteryGuide(
                     title = "سامسونگ (Samsung / One UI)",
-                    steps = "تنظیمات ← برنامه‌ها ← xCall ← باتری ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید و در بخش Device Care آن را از لیست Sleeping Apps خارج کنید.",
+                    steps = "تنظیمات ← برنامه‌ها ← xMessenger ← باتری ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید و در بخش Device Care آن را از لیست Sleeping Apps خارج کنید.",
                 ),
                 OemBatteryGuide(
                     title = "شیائومی / ردمی / پوکو (MIUI / HyperOS)",
-                    steps = "تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← xCall ← «شروع خودکار» (Autostart) را فعال کنید و صرفه‌جویی باتری را روی «بدون محدودیت» بگذارید.",
+                    steps = "تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← xMessenger ← «شروع خودکار» (Autostart) را فعال کنید و صرفه‌جویی باتری را روی «بدون محدودیت» بگذارید.",
                 ),
                 OemBatteryGuide(
                     title = "هواوی / آنر (EMUI / MagicOS)",
-                    steps = "تنظیمات ← باتری ← راه‌اندازی برنامه (App Launch) ← xCall ← مدیریت خودکار را خاموش کرده و تمام گزینه‌های پس‌زمینه را روشن کنید.",
+                    steps = "تنظیمات ← باتری ← راه‌اندازی برنامه (App Launch) ← xMessenger ← مدیریت خودکار را خاموش کرده و تمام گزینه‌های پس‌زمینه را روشن کنید.",
                 ),
                 OemBatteryGuide(
                     title = "وان‌پلاس / اوپو / ریلمی (ColorOS / OxygenOS)",
-                    steps = "تنظیمات ← برنامه‌ها ← xCall ← مصرف باتری ← «فعالیت در پس‌زمینه» و «راه‌اندازی خودکار» را فعال کنید.",
+                    steps = "تنظیمات ← برنامه‌ها ← xMessenger ← مصرف باتری ← «فعالیت در پس‌زمینه» و «راه‌اندازی خودکار» را فعال کنید.",
                 ),
                 OemBatteryGuide(
                     title = "سایر گوشی‌ها (اندروید خام / پیکسل)",
-                    steps = "تنظیمات ← برنامه‌ها ← xCall ← باتری برنامه ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید.",
+                    steps = "تنظیمات ← برنامه‌ها ← xMessenger ← باتری برنامه ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید.",
                 ),
             )
         } else {
             listOf(
                 OemBatteryGuide(
                     title = "Samsung (One UI)",
-                    steps = "Settings → Apps → xCall → Battery → select Unrestricted. Also remove xCall from Sleeping Apps in Device Care.",
+                    steps = "Settings → Apps → xMessenger → Battery → select Unrestricted. Also remove xMessenger from Sleeping Apps in Device Care.",
                 ),
                 OemBatteryGuide(
                     title = "Xiaomi / Redmi / POCO (MIUI / HyperOS)",
-                    steps = "Settings → Apps → Manage apps → xCall → enable Autostart and set Battery saver to No restrictions.",
+                    steps = "Settings → Apps → Manage apps → xMessenger → enable Autostart and set Battery saver to No restrictions.",
                 ),
                 OemBatteryGuide(
                     title = "Huawei / Honor (EMUI / MagicOS)",
-                    steps = "Settings → Battery → App launch → xCall → turn off Manage automatically and enable all three background options.",
+                    steps = "Settings → Battery → App launch → xMessenger → turn off Manage automatically and enable all three background options.",
                 ),
                 OemBatteryGuide(
                     title = "OnePlus / OPPO / Realme (ColorOS / OxygenOS)",
-                    steps = "Settings → Apps → xCall → Battery usage → enable Allow background activity and Allow auto-launch.",
+                    steps = "Settings → Apps → xMessenger → Battery usage → enable Allow background activity and Allow auto-launch.",
                 ),
                 OemBatteryGuide(
                     title = "Pixel / Stock Android",
-                    steps = "Settings → Apps → xCall → App battery usage → select Unrestricted.",
+                    steps = "Settings → Apps → xMessenger → App battery usage → select Unrestricted.",
                 ),
             )
         }

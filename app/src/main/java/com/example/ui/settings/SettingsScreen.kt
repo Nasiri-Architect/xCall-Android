@@ -537,13 +537,13 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(strings.backupReadyBody)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { saveBackupLauncher.launch("xcall_backup.json") }) {
+                        Button(onClick = { saveBackupLauncher.launch("xmessenger_backup.json") }) {
                             Text(strings.saveFile)
                         }
                         OutlinedButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("xCall Backup", json))
+                                cm.setPrimaryClip(ClipData.newPlainText("xMessenger Backup", json))
                             },
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))

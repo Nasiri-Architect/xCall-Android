@@ -195,7 +195,7 @@ jobs:
           for ARCH in arm64-v8a armeabi-v7a x86_64 universal; do
             SRC=$(find "$OUT_DIR" -maxdepth 1 -name "*${ARCH}*.apk" | head -n1 || true)
             if [[ -n "$SRC" && -f "$SRC" ]]; then
-              DEST="${DIST_DIR}/xCall-${VERSION}-Android-${ARCH}.apk"
+              DEST="${DIST_DIR}/xMessenger-${VERSION}-Android-${ARCH}.apk"
               cp "$SRC" "$DEST"
               echo "Packaged: $DEST"
             else
@@ -220,7 +220,7 @@ jobs:
           SIGNED="${{ steps.signing.outputs.signed_mode }}"
           SHORT_SHA="${GITHUB_SHA::7}"
           {
-            echo "## xCall v${VERSION}"
+            echo "## xMessenger v${VERSION}"
             echo ""
             echo "Automated multi-architecture Android APK build published directly to GitHub Releases (no Actions artifact storage used)."
             echo ""
@@ -243,13 +243,13 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: xCall ${{ steps.version.outputs.tag }}
+          name: xMessenger ${{ steps.version.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
           draft: false
           make_latest: ${{ steps.version.outputs.prerelease != 'true' && 'true' || 'false' }}
           files: |
-            dist/xCall-*.apk
+            dist/xMessenger-*.apk
             dist/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

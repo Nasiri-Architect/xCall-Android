@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="decrypted_media" path="decrypted_media/" />
+    <files-path name="story_media" path="story_media/" />
+    <cache-path name="shared_cache" path="." />
+</paths>

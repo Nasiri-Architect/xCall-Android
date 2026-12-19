@@ -62,6 +62,8 @@ data class MessageEntity(
     @ColumnInfo(name = "error_code") val errorCode: String? = null,
     @ColumnInfo(name = "timestamp") val timestamp: Long,
     @ColumnInfo(name = "is_read") val isRead: Boolean = false,
+    @ColumnInfo(name = "is_edited") val isEdited: Boolean = false,
+    @ColumnInfo(name = "edited_at") val editedAt: Long? = null,
 ) {
     companion object {
         const val DIR_INCOMING = "incoming"
@@ -149,4 +151,84 @@ data class PendingEventAckEntity(
 data class PeerUnreadCount(
     val peerCode: String,
     val unreadCount: Int,
+)
+
+@Entity(tableName = "groups")
+data class GroupEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "group_id") val groupId: String,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "description") val description: String = "",
+    @ColumnInfo(name = "type") val type: String = TYPE_GROUP, // "group" | "channel"
+    @ColumnInfo(name = "owner_code") val ownerCode: String,
+    @ColumnInfo(name = "member_codes_csv") val memberCodesCsv: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "last_message_preview") val lastMessagePreview: String = "",
+    @ColumnInfo(name = "last_message_time") val lastMessageTime: Long = createdAt,
+    @ColumnInfo(name = "unread_count") val unreadCount: Int = 0,
+) {
+    val memberCodes: List<String>
+        get() = memberCodesCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    val isChannel: Boolean
+        get() = type == TYPE_CHANNEL
+
+    companion object {
+        const val TYPE_GROUP = "group"
+        const val TYPE_CHANNEL = "channel"
+    }
+}
+
+@Entity(
+    tableName = "group_messages",
+    indices = [
+        Index(value = ["msg_id"], unique = true),
+        Index(value = ["group_id", "timestamp"]),
+    ],
+)
+data class GroupMessageEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "local_id") val localId: Long = 0L,
+    @ColumnInfo(name = "msg_id") val msgId: String,
+    @ColumnInfo(name = "group_id") val groupId: String,
+    @ColumnInfo(name = "sender_code") val senderCode: String,
+    @ColumnInfo(name = "kind") val kind: String = MessageEntity.KIND_TEXT,
+    @ColumnInfo(name = "text") val text: String? = null,
+    @ColumnInfo(name = "blob_id") val blobId: String? = null,
+    @ColumnInfo(name = "blob_key") val blobKey: String? = null,
+    @ColumnInfo(name = "blob_nonce") val blobNonce: String? = null,
+    @ColumnInfo(name = "mime_type") val mimeType: String? = null,
+    @ColumnInfo(name = "file_name") val fileName: String? = null,
+    @ColumnInfo(name = "size_bytes") val sizeBytes: Long? = null,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    @ColumnInfo(name = "local_file_path") val localFilePath: String? = null,
+    @ColumnInfo(name = "local_encrypted_blob_path") val localEncryptedBlobPath: String? = null,
+    @ColumnInfo(name = "timestamp") val timestamp: Long,
+    @ColumnInfo(name = "is_edited") val isEdited: Boolean = false,
+    @ColumnInfo(name = "is_outgoing") val isOutgoing: Boolean = false,
+    @ColumnInfo(name = "status") val status: String = MessageEntity.STATUS_SENT,
+)
+
+@Entity(
+    tableName = "stories",
+    indices = [
+        Index(value = ["author_code", "created_at"]),
+    ],
+)
+data class StoryEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "story_id") val storyId: String,
+    @ColumnInfo(name = "author_code") val authorCode: String,
+    @ColumnInfo(name = "text") val text: String? = null,
+    @ColumnInfo(name = "bg_color_hex") val bgColorHex: String = "#0E7490",
+    @ColumnInfo(name = "blob_id") val blobId: String? = null,
+    @ColumnInfo(name = "blob_key") val blobKey: String? = null,
+    @ColumnInfo(name = "blob_nonce") val blobNonce: String? = null,
+    @ColumnInfo(name = "mime_type") val mimeType: String? = null,
+    @ColumnInfo(name = "local_file_path") val localFilePath: String? = null,
+    @ColumnInfo(name = "local_encrypted_blob_path") val localEncryptedBlobPath: String? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "expires_at") val expiresAt: Long,
+    @ColumnInfo(name = "is_viewed") val isViewed: Boolean = false,
+    @ColumnInfo(name = "is_mine") val isMine: Boolean = false,
 )

@@ -1,6 +1,7 @@
 // app/src/main/java/com/example/ui/chat/ChatViewModel.kt
 package com.example.ui.chat
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,13 +18,16 @@ import com.example.core.data.repository.MessagingRepository
 import com.example.core.data.repository.SendMessageResult
 import com.example.core.service.NotificationHelper
 import com.example.core.util.FormatUtils
+import com.example.core.util.MediaStorageHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -36,6 +40,7 @@ data class ChatUiState(
     val downloadingMessageIds: Set<Long> = emptySet(),
     val voiceDraft: RecordedVoiceClip? = null,
     val errorMessage: String? = null,
+    val infoMessage: String? = null,
 )
 
 @HiltViewModel
@@ -52,6 +57,7 @@ class ChatViewModel @Inject constructor(
 
     val recorderState: StateFlow<RecorderState> = recorder.state
     val playbackState: StateFlow<VoicePlaybackState> = playerController.state
+    val uploadProgress: StateFlow<Map<Long, Float>> = messagingRepository.uploadProgressByLocalId
 
     private var boundPeerCode: String? = null
 
@@ -138,12 +144,62 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun editMessage(localId: Long, newText: String) {
+        viewModelScope.launch {
+            val res = messagingRepository.editMessage(localId, newText)
+            if (res.isFailure) {
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = res.exceptionOrNull()?.message ?: "edit_failed",
+                )
+            }
+        }
+    }
+
+    fun deleteMessage(localId: Long, forEveryone: Boolean) {
+        if (playerController.state.value.activeKey == "msg_$localId") {
+            playerController.stop()
+        }
+        viewModelScope.launch {
+            messagingRepository.deleteMessageCompletely(localId, forEveryone = forEveryone)
+        }
+    }
+
+    fun saveMessageMediaToStorage(
+        context: Context,
+        message: MessageEntity,
+        savedMessage: (String) -> String,
+        failedMessage: String,
+    ) {
+        val path = message.localFilePath ?: return
+        val file = File(path)
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                MediaStorageHelper.saveToDeviceStorage(
+                    context = context,
+                    sourceFile = file,
+                    displayName = message.fileName ?: file.name,
+                    mimeType = message.mimeType ?: if (message.kind == MessageEntity.KIND_VOICE) "audio/ogg" else null,
+                )
+            }
+            res.onSuccess { location ->
+                _uiState.value = _uiState.value.copy(infoMessage = savedMessage(location))
+            }.onFailure {
+                _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+            }
+        }
+    }
+
+    fun openMessageFile(context: Context, message: MessageEntity) {
+        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() } ?: return
+        MediaStorageHelper.openFileExternally(context, file, message.mimeType)
+    }
+
     fun startVoiceRecording(locked: Boolean = false) {
         playerController.pause()
         discardVoiceDraft()
         val ok = recorder.startRecording(locked = locked)
         if (!ok) {
-            _uiState.value = _uiState.value.copy(errorMessage = "شروع ضبط صدا ناموفق بود. دسترسی میکروفون را بررسی کنید.")
+            _uiState.value = _uiState.value.copy(errorMessage = "Could not start recording. Check microphone permission.")
         }
     }
 
@@ -241,6 +297,10 @@ class ChatViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    fun clearInfo() {
+        _uiState.value = _uiState.value.copy(infoMessage = null)
     }
 
     override fun onCleared() {

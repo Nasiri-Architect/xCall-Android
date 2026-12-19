@@ -1,29 +1,30 @@
-# xCall
+# xMessenger
 
 ## English
 
 ### Overview
-**xCall** is a private, minimal Android voice calling and end-to-end encrypted messaging application built for small groups of family and friends. It connects directly to a self-hosted `RelayServer v1.1.0` instance (`https://kaalk.ir:18443` by default) using persistent WebSockets without relying on FCM or Google Play Push services.
+**xMessenger** is a private, minimal Android voice calling and end-to-end encrypted messaging application built for small groups of family and friends. It connects directly to a self-hosted `RelayServer v1.1.0` instance (`https://kaalk.ir:18443` by default) using persistent WebSockets without relying on FCM or Google Play Push services.
 
 ### Current Status
-- **Implemented (`v0.5.0` — Stages 1–4):**
+- **Implemented (`v0.6.0`):**
+  - Renamed everywhere to **xMessenger** with a custom vector adaptive launcher icon and legacy mipmap icons across all densities.
   - Bilingual UI (**English default**, **Persian** with full RTL and bundled `Vazirmatn` font).
   - Minimal Dark-first design (**Dark theme default**, Light & System modes) with **6 selectable accent colors**.
-  - Minimal welcome screen (no server URL, health check, or technical crypto jargon on onboarding; server configuration and connection test live in Settings).
   - End-to-end encryption exclusively with `lazysodium-android` (`Ed25519`, `X25519`, `BLAKE2b`, `XChaCha20-Poly1305-IETF AEAD`) and `Argon2id` encrypted key backups, protected by an `AES-256-GCM` master key in `Android Keystore`.
   - Complete `RelayServer v1.1.0` REST and WebSocket protocol clients, raw binary `/blobs`, optional SPKI certificate pinning.
-  - Local Room database (6 entities), DataStore preferences, offline deduplicated outbox, persistent `ForegroundService` (`dataSync`) with 25s JSON ping and Exponential Backoff reconnect, and `BootReceiver`.
-  - Home, E2EE Chat (text, Photo Picker images, SAF files, native `OGG/OPUS` voice recording & preview), Dialer, Voicemail/Missed Calls player (`1x / 1.5x / 2x`), and Settings.
-  - **Incoming Message Alerts & Unread Indicators:** High-priority heads-up notifications with sound, vibration, and badge (`POST_NOTIFICATIONS` requested on Android 13+ with a retry card on Home), per-contact unread count badges, bold preview highlighting, unread-first contact sorting, and total unread badge on the **Home** navigation tab. Notifications are automatically suppressed only while actively viewing that sender's chat.
-  - **Live WebRTC Voice Calling:** Audio-only WebRTC (`stream-webrtc-android`) using Opus with hardware AEC/NS/AGC, TURN/STUN credentials fetched from `GET turn-credentials`, audio routing (earpiece/speaker/mute/Bluetooth SCO), `CallForegroundService` (`phoneCall|microphone`), notification actions (`Answer`/`Decline`/`Hang up`), full-screen lock-screen `CallActivity`, active call return banner, and post-missed/rejected/busy/offline voicemail prompt.
-  - APK size optimization: R8 code & resource shrinking, compressed native libraries (`useLegacyPackaging = true`), excluded unused legacy ABIs (`mips`, `mips64`, `armeabi`, `riscv64`, `loongarch64`), and ABI split builds.
+  - Local Room database (`version = 2` with non-destructive `MIGRATION_1_2` adding `groups`, `group_messages`, `stories`, and message edit metadata), DataStore preferences, offline deduplicated outbox, persistent `ForegroundService` (`dataSync`), and `BootReceiver`.
+  - **Groups & Broadcast Channels:** Create E2EE multi-member **Groups** (two-way chat) and **Channels** (one-way owner broadcast), add members, send text/images/files/voice notes, edit/delete messages, and delete groups completely. Built cleanly via E2EE peer-to-peer control envelopes over existing `RelayServer v1.1.0` frames (no server changes required).
+  - **24-Hour Ephemeral Stories:** Post text stories (5 color presets) and photo stories (zero-permission Photo Picker), view in a horizontal ring bar on Home, and open the full-screen Story Viewer with segmented progress bars, tap navigation, save photo, delete story, and direct reply. Expired stories are automatically wiped.
+  - **Telegram/WhatsApp-Style Donut Upload Progress:** Sent images, files, and voice notes appear immediately inside the chat bubble with an animated circular donut ring showing live upload percentage (`0%–100%`) during streaming chunked uploads.
+  - **Media Manager, Edit & Zero-Trace Delete:** Message action menu to **View / Play / Open** (including zoomable full-screen Image Viewer), **Save to device storage** (zero-permission `MediaStore` to `Pictures/xMessenger`, `Music/xMessenger`, `Downloads/xMessenger`), **Edit** outgoing messages (`Edited` label synced E2EE), and **Delete completely** with zero-overwrite secure local wiping (for me or for everyone). Dedicated tabbed **Shared Media** sheet (`Photos` / `Voice` / `Files`) inside chats and groups.
+  - **Incoming Message Alerts & Live WebRTC Voice Calling:** High-priority heads-up notifications, unread badges on contacts/groups/Home tab, audio-only WebRTC calling (`stream-webrtc-android`) with Opus, TURN/STUN, `CallForegroundService`, notification actions, and lock-screen `CallActivity`.
+  - APK size optimization: R8 code & resource shrinking, compressed native libraries (`useLegacyPackaging = true`), excluded unused legacy ABIs, and ABI split builds.
 
 ### Multi-Architecture GitHub Releases Automation
 The workflow `.github/workflows/release-apk.yml` compiles optimized R8-minified APKs for `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `universal` (`-PenableAbiSplits=true -PenableMinify=true`) and publishes them **directly to GitHub Releases** (zero `actions/upload-artifact` storage used).
 
-- **Trigger:** Runs automatically on every `push` (branches generate `v<version>-build.<run_number>`, SemVer tags like `v0.5.0` create tagged releases) or manually via `Actions → Build Multi-ABI APKs & Publish Release → Run workflow`. Uses the runner's preinstalled Android SDK directly without `setup-android`.
-- **Optional Release Signing Secrets:** Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in `Settings → Secrets and variables → Actions`. Without these secrets, the workflow falls back to debug-signed R8-minified APKs.
-- **Recommended download:** `xCall-<version>-Android-arm64-v8a.apk` (smallest APK for modern phones).
+- **Trigger:** Runs automatically on every `push` or manually via `Actions → Build Multi-ABI APKs & Publish Release → Run workflow`.
+- **Recommended download:** `xMessenger-<version>-Android-arm64-v8a.apk` (smallest APK for modern phones).
 
 ### Local Build
 ```bash
@@ -32,6 +33,7 @@ The workflow `.github/workflows/release-apk.yml` compiles optimized R8-minified 
 ```
 
 ### Known Limitations
+- Groups, Channels, and Stories deliver fan-out E2EE envelopes per recipient via `RelayServer v1.1.0` without changing the server (ideal for small trusted circles of family and friends).
 - `RelayServer v1.1.0` does not support mid-call SDP renegotiation for ICE restart.
 - Software license has not yet been finalized.
 
@@ -40,18 +42,19 @@ The workflow `.github/workflows/release-apk.yml` compiles optimized R8-minified 
 ## فارسی
 
 ### معرفی پروژه
-**xCall** یک اپلیکیشن اندرویدی مینیمال و خصوصی برای تماس صوتی و پیام‌رسانی رمزنگاری‌شده سرتاسری (ویژه خانواده و دوستان) است که مستقیماً به سرور `RelayServer v1.1.0` (به‌صورت پیش‌فرض `https://kaalk.ir:18443`) متصل می‌شود و بدون هیچ وابستگی به FCM یا سرویس‌های Google Play Push کار می‌کند.
+**xMessenger** یک اپلیکیشن اندرویدی مینیمال و خصوصی برای تماس صوتی، چت رمزنگاری‌شده سرتاسری، گروه‌ها، کانال‌ها و استوری است که مستقیماً به سرور `RelayServer v1.1.0` (به‌صورت پیش‌فرض `https://kaalk.ir:18443`) متصل می‌شود و بدون هیچ وابستگی به FCM یا سرویس‌های Google Play Push کار می‌کند.
 
 ### وضعیت فعلی توسعه
-- **پیاده‌سازی‌شده (نسخه `0.5.0` — مراحل ۱ تا ۴):**
-  - رابط کاربری دوزبانه (**انگلیسی پیش‌فرض**، **فارسی** با RTL کامل و فونت آفلاین `Vazirmatn`).
-  - طراحی مینیمال با **تم تیره پیش‌فرض**، تم روشن و سیستم، و قابلیت **انتخاب رنگ تاکیدی (۶ رنگ)**.
-  - صفحه شروع ساده و مینیمال بدون اصطلاحات فنی (تنظیمات آدرس سرور رله و بررسی اتصال به بخش تنظیمات منتقل شده‌اند).
+- **پیاده‌سازی‌شده (نسخه `0.6.0`):**
+  - تغییر نام کامل برنامه به **xMessenger** و جایگزینی آیکون اختصاصی در تمام بخش‌های برنامه، آیکون تطبیقی و لانچر اندروید.
+  - رابط کاربری دوزبانه (**انگلیسی پیش‌فرض**، **فارسی** با RTL کامل و فونت آفلاین `Vazirmatn`)، **تم تیره پیش‌فرض**، تم روشن و سیستم، و ۶ رنگ تاکیدی.
   - رمزنگاری سرتاسری انحصاری با `lazysodium-android` (`Ed25519`, `X25519`, `BLAKE2b`, `XChaCha20-Poly1305-IETF`) و نگهداری کلیدها در `Android Keystore`.
-  - دیتابیس محلی Room، صف ارسال آفلاین، سرویس پس‌زمینه پایدار با اتصال مجدد خودکار و `BootReceiver`.
-  - **اعلان‌های پیام جدید و نشانگر خوانده‌نشده:** نوتیفیکیشن با صدا، ویبره و بج (`POST_NOTIFICATIONS` در اندروید ۱۳+ به‌صورت خودکار درخواست می‌شود)، نمایش تعداد پیام‌های خوانده‌نشده روی کارت مخاطب، پررنگ شدن نام و پیش‌نمایش پیام، انتقال مخاطب دارای پیام جدید به بالای لیست و بج تعداد کل روی تب **خانه**.
-  - **تماس صوتی زنده WebRTC:** موتور صوتی با کدک Opus و حذف اکو/نویز/AGC، دریافت اطلاعات TURN/STUN از سرور، مدیریت مسیر صدا (گوشی/بلندگو/بی‌صدا/بلوتوث)، سرویس پس‌زمینه تماس (`phoneCall|microphone`)، دکمه‌های پاسخ/رد/پایان در اعلان، صفحه تمام‌صفحه تماس روی صفحه قفل، بنر بازگشت به تماس فعال و پیشنهاد ارسال پیام صوتی پس از تماس بی‌پاسخ/ردشده/مشغول/آفلاین.
-  - بهینه‌سازی حجم APK: فعال‌سازی R8 و Resource Shrinking، فشرده‌سازی کتابخانه‌های بومی (`useLegacyPackaging = true`)، حذف معماری‌های قدیمی غیرضروری و خروجی مجزا بر اساس معماری.
+  - **گروه‌ها و کانال‌ها:** ساخت گروه رمزنگاری‌شده (دوطرفه) و کانال (انتشار یک‌طرفه توسط سازنده)، افزودن اعضا، ارسال متن/عکس/فایل/ویس و حذف کامل گروه بدون هیچ تغییری در سرور `RelayServer v1.1.0`.
+  - **استوری ۲۴ ساعته:** انتشار استوری متنی (۵ رنگ پس‌زمینه) و تصویری، نوار استوری روی صفحه خانه، نمایشگر تمام‌صفحه با نوار پیشرفت، ذخیره عکس، حذف استوری و پاسخ مستقیم به ارسال‌کننده. استوری‌های منقضی‌شده به‌صورت خودکار پاک می‌شوند.
+  - **نمودار دوناتی درصد آپلود:** هنگام ارسال تصویر، فایل یا پیام صوتی، فایل بلافاصله در چت نمایش داده شده و نمودار دایره‌ای (Donut) درصد پیشرفت آپلود را زنده (`0%` تا `100%`) نشان می‌دهد.
+  - **مدیریت فایل‌ها، ویرایش و حذف کامل بدون اثر:** منوی عملیات روی پیام‌ها برای **مشاهده/پخش/باز کردن** (همراه با نمایشگر تمام‌صفحه تصویر با زوم)، **ذخیره در حافظه گوشی** (بدون مجوز اضافی از طریق `MediaStore`)، **ویرایش پیام** (با برچسب `Edited`) و **حذف کامل با بازنویسی صفر** (برای من یا برای همه). پنجره مدیریت رسانه با تب‌های تصاویر/صوتی/فایل‌ها در داخل چت و گروه.
+  - **اعلان پیام جدید و تماس صوتی زنده WebRTC:** نوتیفیکیشن با صدا و ویبره، بج خوانده‌نشده روی مخاطبین/گروه‌ها/تب خانه، تماس صوتی زنده با کدک Opus، TURN/STUN و صفحه تمام‌صفحه تماس.
+  - بهینه‌سازی حجم APK با R8، فشرده‌سازی کتابخانه‌های بومی و خروجی مجزا بر اساس معماری.
 
 ### انتشار خودکار APK در GitHub Releases
-ورک‌فلو `.github/workflows/release-apk.yml` با **هر بار `push`** به‌صورت خودکار اجرا می‌شود، APKهای بهینه‌سازی‌شده را برای `arm64-v8a`، `armeabi-v7a`، `x86_64` و `universal` می‌سازد و **مستقیماً در GitHub Releases** منتشر می‌کند (بدون استفاده از حافظه Artifacts). برای گوشی‌های مدرن دانلود `xCall-<version>-Android-arm64-v8a.apk` کم‌حجم‌ترین گزینه است.
+ورک‌فلو `.github/workflows/release-apk.yml` با **هر بار `push`** به‌صورت خودکار اجرا می‌شود، APKهای بهینه‌سازی‌شده را برای `arm64-v8a`، `armeabi-v7a`، `x86_64` و `universal` می‌سازد و **مستقیماً در GitHub Releases** منتشر می‌کند. برای گوشی‌های مدرن دانلود `xMessenger-<version>-Android-arm64-v8a.apk` کم‌حجم‌ترین گزینه است.

@@ -14,7 +14,9 @@ import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AppPreferences
 import com.example.core.data.repository.CallHistoryRepository
 import com.example.core.data.repository.ContactsRepository
+import com.example.core.data.repository.IncomingMessageOutcome
 import com.example.core.data.repository.MessagingRepository
+import com.example.core.data.repository.SocialRepository
 import com.example.core.model.WsClientFrame
 import com.example.core.model.WsFrameCodec
 import com.example.core.model.WsServerFrame
@@ -64,6 +66,7 @@ class RelayWebSocketManager @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val appPreferences: AppPreferences,
     private val callSessionManager: CallSessionManager,
+    private val socialRepository: SocialRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isRunning = AtomicBoolean(false)
@@ -260,23 +263,45 @@ class RelayWebSocketManager @Inject constructor(
             }
             is WsServerFrame.MessageReceive -> {
                 withShortWakeLock {
-                    val saved = messagingRepository.handleIncomingMessage(frame)
-                    val isViewingSender = messagingRepository.activeChatPeer == frame.from
-                    if (saved != null && !isViewingSender && notificationsEnabled()) {
-                        val contact = contactsRepository.getContact(frame.from)
-                        val name = contact?.displayName ?: frame.from
-                        val lang = currentLanguage()
-                        val preview = when {
-                            saved.status == MessageEntity.STATUS_FAILED ->
-                                if (lang == AppLanguage.FA) "پیام رمزنگاری‌شده دریافت شد" else "New encrypted message"
-                            saved.kind == MessageEntity.KIND_VOICE ->
-                                if (lang == AppLanguage.FA) "پیام صوتی جدید" else "New voice message"
-                            saved.kind == MessageEntity.KIND_FILE ->
-                                if (lang == AppLanguage.FA) "فایل پیوست جدید" else (saved.fileName ?: "New attachment")
-                            else -> saved.text ?: if (lang == AppLanguage.FA) "پیام جدید" else "New message"
+                    when (val outcome = messagingRepository.handleIncomingMessage(frame)) {
+                        IncomingMessageOutcome.Ignored -> Unit
+                        is IncomingMessageOutcome.ControlEnvelope -> {
+                            val notifyText = socialRepository.handleIncomingControlEnvelope(
+                                senderCode = outcome.senderCode,
+                                envelope = outcome.envelope,
+                                blobId = outcome.blobId,
+                                ts = outcome.ts,
+                            )
+                            if (notifyText != null && notificationsEnabled()) {
+                                val contact = contactsRepository.getContact(frame.from)
+                                notificationHelper.showIncomingMessageNotification(
+                                    peerDisplayName = contact?.displayName ?: frame.from,
+                                    peerCode = frame.from,
+                                    preview = notifyText,
+                                    unreadCount = 1,
+                                )
+                            }
                         }
-                        val unreadCount = messagingRepository.getUnreadCountForPeer(frame.from)
-                        notificationHelper.showIncomingMessageNotification(name, frame.from, preview, unreadCount)
+                        is IncomingMessageOutcome.SavedChatMessage -> {
+                            val saved = outcome.message
+                            val isViewingSender = messagingRepository.activeChatPeer == frame.from
+                            if (!isViewingSender && notificationsEnabled()) {
+                                val contact = contactsRepository.getContact(frame.from)
+                                val name = contact?.displayName ?: frame.from
+                                val lang = currentLanguage()
+                                val preview = when {
+                                    saved.status == MessageEntity.STATUS_FAILED ->
+                                        if (lang == AppLanguage.FA) "پیام رمزنگاری‌شده دریافت شد" else "New encrypted message"
+                                    saved.kind == MessageEntity.KIND_VOICE ->
+                                        if (lang == AppLanguage.FA) "پیام صوتی جدید" else "New voice message"
+                                    saved.kind == MessageEntity.KIND_FILE ->
+                                        if (lang == AppLanguage.FA) "فایل پیوست جدید" else (saved.fileName ?: "New attachment")
+                                    else -> saved.text ?: if (lang == AppLanguage.FA) "پیام جدید" else "New message"
+                                }
+                                val unreadCount = messagingRepository.getUnreadCountForPeer(frame.from)
+                                notificationHelper.showIncomingMessageNotification(name, frame.from, preview, unreadCount)
+                            }
+                        }
                     }
                 }
             }

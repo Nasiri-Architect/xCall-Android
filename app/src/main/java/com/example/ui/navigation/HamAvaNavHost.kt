@@ -60,6 +60,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.onboarding.OnboardingScreen
 import com.example.ui.settings.SettingsScreen
+import com.example.ui.social.GroupChatScreen
 import com.example.ui.theme.StatusOnline
 import com.example.ui.voicemail.VoicemailScreen
 
@@ -70,9 +71,12 @@ object HamAvaRoutes {
     const val VOICEMAIL = "voicemail"
     const val SETTINGS = "settings"
     const val CHAT = "chat/{peerCode}?voice={voice}"
+    const val GROUP_CHAT = "group/{groupId}"
 
     fun chatRoute(peerCode: String, startVoiceRecord: Boolean = false): String =
         "chat/$peerCode?voice=$startVoiceRecord"
+
+    fun groupRoute(groupId: String): String = "group/$groupId"
 }
 
 private data class MainTab(
@@ -284,6 +288,9 @@ fun HamAvaApp(
                                     onOpenChat = { peerCode, startVoice ->
                                         navController.navigate(HamAvaRoutes.chatRoute(peerCode, startVoice))
                                     },
+                                    onOpenGroup = { groupId ->
+                                        navController.navigate(HamAvaRoutes.groupRoute(groupId))
+                                    },
                                     onInitiateCall = onInitiateCall,
                                 )
                             }
@@ -327,6 +334,19 @@ fun HamAvaApp(
                                     startVoiceRecord = startVoice,
                                     onBack = { navController.popBackStack() },
                                     onInitiateCall = onInitiateCall,
+                                )
+                            }
+
+                            composable(
+                                route = HamAvaRoutes.GROUP_CHAT,
+                                arguments = listOf(
+                                    navArgument("groupId") { type = NavType.StringType },
+                                ),
+                            ) { entry ->
+                                val groupId = entry.arguments?.getString("groupId").orEmpty()
+                                GroupChatScreen(
+                                    groupId = groupId,
+                                    onBack = { navController.popBackStack() },
                                 )
                             }
                         }

@@ -72,7 +72,32 @@ data class MessageEnvelope(
     @Json(name = "file_name") val fileName: String? = null,
     @Json(name = "size_bytes") val sizeBytes: Long? = null,
     @Json(name = "duration_ms") val durationMs: Long? = null,
-)
+    // Optional backward-compatible control fields (sent inside existing E2EE envelope)
+    @Json(name = "action") val action: String? = null,
+    @Json(name = "target_msg_id") val targetMsgId: String? = null,
+    @Json(name = "group_id") val groupId: String? = null,
+    @Json(name = "group_name") val groupName: String? = null,
+    @Json(name = "group_type") val groupType: String? = null,
+    @Json(name = "group_desc") val groupDescription: String? = null,
+    @Json(name = "group_members") val groupMembers: List<String>? = null,
+    @Json(name = "group_owner") val groupOwnerCode: String? = null,
+    @Json(name = "group_msg_id") val groupMsgId: String? = null,
+    @Json(name = "story_id") val storyId: String? = null,
+    @Json(name = "story_bg") val storyBgColor: String? = null,
+    @Json(name = "story_exp") val storyExpiresAt: Long? = null,
+    @Json(name = "edited_at") val editedAt: Long? = null,
+) {
+    companion object {
+        const val ACTION_EDIT = "edit"
+        const val ACTION_DELETE = "delete"
+        const val ACTION_GROUP_INVITE = "group_invite"
+        const val ACTION_GROUP_MSG = "group_msg"
+        const val ACTION_GROUP_EDIT = "group_edit"
+        const val ACTION_GROUP_DELETE = "group_delete"
+        const val ACTION_STORY_POST = "story_post"
+        const val ACTION_STORY_DELETE = "story_delete"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class WireCipherPayload(

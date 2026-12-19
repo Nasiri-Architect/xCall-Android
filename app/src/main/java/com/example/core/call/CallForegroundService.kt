@@ -45,7 +45,7 @@ class CallForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_ACTIVE
         val state = callSessionManager.uiState.value
-        val displayName = state.peerDisplayName.ifBlank { state.peerCode.ifBlank { "xCall" } }
+        val displayName = state.peerDisplayName.ifBlank { state.peerCode.ifBlank { "xMessenger" } }
 
         val hasMicPermission = ContextCompat.checkSelfPermission(
             this,

@@ -19,10 +19,16 @@ import com.example.core.model.WsServerFrame
 import com.example.core.network.ApiResult
 import com.example.core.network.BlobTransferClient
 import com.example.core.service.WebSocketSession
+import com.example.core.util.MediaStorageHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -33,6 +39,17 @@ sealed interface SendMessageResult {
     data class Queued(val clientMsgId: String, val localId: Long) : SendMessageResult
     data class SentToSocket(val clientMsgId: String, val localId: Long) : SendMessageResult
     data class Failed(val errorCode: String) : SendMessageResult
+}
+
+sealed interface IncomingMessageOutcome {
+    data object Ignored : IncomingMessageOutcome
+    data class SavedChatMessage(val message: MessageEntity) : IncomingMessageOutcome
+    data class ControlEnvelope(
+        val senderCode: String,
+        val envelope: MessageEnvelope,
+        val blobId: String?,
+        val ts: Long,
+    ) : IncomingMessageOutcome
 }
 
 @Singleton
@@ -54,6 +71,9 @@ class MessagingRepository @Inject constructor(
     @Volatile
     var activeChatPeer: String? = null
 
+    private val _uploadProgressByLocalId = MutableStateFlow<Map<Long, Float>>(emptyMap())
+    val uploadProgressByLocalId: StateFlow<Map<Long, Float>> = _uploadProgressByLocalId.asStateFlow()
+
     fun observeConversation(peerCode: String): Flow<List<MessageEntity>> =
         messageDao.observeConversation(peerCode)
 
@@ -65,14 +85,11 @@ class MessagingRepository @Inject constructor(
 
     fun observeTotalUnreadCount(): Flow<Int> = messageDao.observeTotalUnreadCount()
 
-    fun observeUnreadCountsPerPeer(): Flow<Map<String, Int>> =
-        messageDao.observeUnreadCountsPerPeer().let { flow ->
-            kotlinx.coroutines.flow.flow {
-                flow.collect { rows ->
-                    emit(rows.associate { it.peerCode to it.unreadCount })
-                }
-            }
+    fun observeUnreadCountsPerPeer(): Flow<Map<String, Int>> = flow {
+        messageDao.observeUnreadCountsPerPeer().collect { rows ->
+            emit(rows.associate { it.peerCode to it.unreadCount })
         }
+    }
 
     suspend fun getUnreadCountForPeer(peerCode: String): Int =
         runCatching { messageDao.observeUnreadCountForPeer(peerCode).first() }.getOrDefault(1)
@@ -83,16 +100,104 @@ class MessagingRepository @Inject constructor(
         messageDao.markConversationRead(peerCode)
     }
 
-    suspend fun deleteConversation(peerCode: String) {
+    suspend fun deleteConversation(peerCode: String) = withContext(Dispatchers.IO) {
+        val list = messageDao.observeConversation(peerCode).first()
+        list.forEach { msg ->
+            MediaStorageHelper.secureDeleteFile(msg.localFilePath)
+            MediaStorageHelper.secureDeleteFile(msg.localEncryptedBlobPath)
+        }
         messageDao.deleteConversation(peerCode)
     }
 
-    suspend fun deleteMessage(localId: Long) {
-        messageDao.getByLocalId(localId)?.let { msg ->
-            msg.localFilePath?.let { runCatching { File(it).delete() } }
-            msg.localEncryptedBlobPath?.let { runCatching { File(it).delete() } }
-        }
+    suspend fun deleteMessageCompletely(localId: Long, forEveryone: Boolean) = withContext(Dispatchers.IO) {
+        val msg = messageDao.getByLocalId(localId) ?: return@withContext
+        MediaStorageHelper.secureDeleteFile(msg.localFilePath)
+        MediaStorageHelper.secureDeleteFile(msg.localEncryptedBlobPath)
         messageDao.deleteByLocalId(localId)
+        outboxDao.removeMessage(msg.clientMsgId)
+
+        if (forEveryone && msg.direction == MessageEntity.DIR_OUTGOING) {
+            val targetId = msg.serverMsgId ?: msg.clientMsgId
+            val control = MessageEnvelope(
+                version = 1,
+                kind = MessageEntity.KIND_TEXT,
+                action = MessageEnvelope.ACTION_DELETE,
+                targetMsgId = targetId,
+            )
+            runCatching {
+                sendControlEnvelope(msg.peerCode, control, MessageEntity.KIND_TEXT, null)
+            }
+        }
+    }
+
+    suspend fun editMessage(localId: Long, newText: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return@withContext Result.failure(IllegalArgumentException("empty_message"))
+        val msg = messageDao.getByLocalId(localId)
+            ?: return@withContext Result.failure(IllegalStateException("message_not_found"))
+        val now = System.currentTimeMillis()
+        messageDao.updateEditedText(localId, clean, now)
+
+        val targetId = msg.serverMsgId ?: msg.clientMsgId
+        val control = MessageEnvelope(
+            version = 1,
+            kind = MessageEntity.KIND_TEXT,
+            text = clean,
+            action = MessageEnvelope.ACTION_EDIT,
+            targetMsgId = targetId,
+            editedAt = now,
+        )
+        sendControlEnvelope(msg.peerCode, control, MessageEntity.KIND_TEXT, null)
+        Result.success(Unit)
+    }
+
+    suspend fun sendControlEnvelope(
+        recipientCode: String,
+        envelope: MessageEnvelope,
+        wireKind: String,
+        blobId: String?,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val identity = identityStore.currentIdentity() ?: return@withContext false
+        val peerKeys = when (val res = contactsRepository.getOrFetchPeerPublicKeys(recipientCode)) {
+            is ApiResult.Success -> res.data
+            else -> return@withContext false
+        }
+        val ciphertext = when (
+            val enc = cryptoManager.encryptMessageEnvelope(
+                senderIdentity = identity,
+                senderCode = identity.code,
+                recipientCode = recipientCode,
+                recipientPublicKeys = peerKeys,
+                envelope = envelope,
+                blobId = blobId,
+            )
+        ) {
+            is CryptoResult.Success -> enc.value
+            is CryptoResult.Failure -> return@withContext false
+        }
+
+        val clientMsgId = generateClientMsgId()
+        val now = System.currentTimeMillis()
+        outboxDao.enqueueMessage(
+            PendingOutboxEntity(
+                clientMsgId = clientMsgId,
+                recipientCode = recipientCode,
+                kind = wireKind,
+                ciphertext = ciphertext,
+                blobId = blobId,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        wsSession.send(
+            WsClientFrame.MessageSend(
+                clientMsgId = clientMsgId,
+                to = recipientCode,
+                kind = wireKind,
+                ciphertext = ciphertext,
+                blobId = blobId,
+            ),
+        )
     }
 
     suspend fun sendTextMessage(recipientCode: String, text: String): SendMessageResult =
@@ -244,6 +349,10 @@ class MessagingRepository @Inject constructor(
         )
     }
 
+    /**
+     * Inserts the media message immediately into the chat so the user sees the image/file
+     * with a live Telegram/WhatsApp-style donut upload progress indicator while encrypting & uploading.
+     */
     private suspend fun uploadAndSendBlobMessage(
         recipientCode: String,
         kind: String,
@@ -258,32 +367,80 @@ class MessagingRepository @Inject constructor(
         val identity = identityStore.currentIdentity()
             ?: return SendMessageResult.Failed("not_registered")
 
+        val now = System.currentTimeMillis()
+        val clientMsgId = generateClientMsgId()
+        val cleanCaption = caption?.trim()?.takeIf { it.isNotEmpty() }
+
+        val localId = messageDao.insert(
+            MessageEntity(
+                clientMsgId = clientMsgId,
+                peerCode = recipientCode,
+                direction = MessageEntity.DIR_OUTGOING,
+                kind = kind,
+                status = MessageEntity.STATUS_QUEUED,
+                text = cleanCaption,
+                mimeType = mimeType,
+                fileName = fileName,
+                sizeBytes = plainBytes.size.toLong(),
+                durationMs = durationMs,
+                localFilePath = localPreviewFile.absolutePath,
+                blobState = MessageEntity.BLOB_PENDING_UPLOAD,
+                timestamp = now,
+                isRead = true,
+            ),
+        )
+        setUploadProgress(localId, 0.02f)
+
         val peerKeys = when (val result = contactsRepository.getOrFetchPeerPublicKeys(recipientCode)) {
             is ApiResult.Success -> result.data
-            is ApiResult.HttpError -> return SendMessageResult.Failed(result.errorCode)
-            is ApiResult.NetworkError -> return SendMessageResult.Failed("peer_keys_unavailable")
+            is ApiResult.HttpError -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, result.errorCode)
+                return SendMessageResult.Failed(result.errorCode)
+            }
+            is ApiResult.NetworkError -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, "peer_keys_unavailable")
+                return SendMessageResult.Failed("peer_keys_unavailable")
+            }
         }
 
         val encryptedBlob = when (val result = cryptoManager.encryptBlobBytes(plainBytes)) {
             is CryptoResult.Success -> result.value
-            is CryptoResult.Failure -> return SendMessageResult.Failed(result.reason)
+            is CryptoResult.Failure -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, result.reason)
+                return SendMessageResult.Failed(result.reason)
+            }
         }
 
         val uploadResult = blobTransferClient.uploadEncryptedBlob(
             recipientCode = recipientCode,
             kind = blobKind,
             encryptedBytes = encryptedBlob.ciphertext,
+            onProgress = { written, total ->
+                val fraction = if (total > 0L) (written.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                setUploadProgress(localId, fraction.coerceIn(0.03f, 0.99f))
+            },
         )
         val uploadResponse = when (uploadResult) {
             is ApiResult.Success -> uploadResult.data
-            is ApiResult.HttpError -> return SendMessageResult.Failed(uploadResult.errorCode)
-            is ApiResult.NetworkError -> return SendMessageResult.Failed("blob_upload_network_error")
+            is ApiResult.HttpError -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, uploadResult.errorCode)
+                return SendMessageResult.Failed(uploadResult.errorCode)
+            }
+            is ApiResult.NetworkError -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, "blob_upload_network_error")
+                return SendMessageResult.Failed("blob_upload_network_error")
+            }
         }
 
         val envelope = MessageEnvelope(
             version = 1,
             kind = kind,
-            text = caption?.trim()?.takeIf { it.isNotEmpty() },
+            text = cleanCaption,
             blobKey = encryptedBlob.keyBase64,
             blobNonce = encryptedBlob.nonceBase64,
             mimeType = mimeType,
@@ -303,33 +460,21 @@ class MessagingRepository @Inject constructor(
             )
         ) {
             is CryptoResult.Success -> encResult.value
-            is CryptoResult.Failure -> return SendMessageResult.Failed(encResult.reason)
+            is CryptoResult.Failure -> {
+                clearUploadProgress(localId)
+                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, encResult.reason)
+                return SendMessageResult.Failed(encResult.reason)
+            }
         }
 
-        val now = System.currentTimeMillis()
-        val clientMsgId = generateClientMsgId()
-
-        val localId = messageDao.insert(
-            MessageEntity(
-                clientMsgId = clientMsgId,
-                peerCode = recipientCode,
-                direction = MessageEntity.DIR_OUTGOING,
-                kind = kind,
-                status = MessageEntity.STATUS_QUEUED,
-                text = envelope.text,
-                blobId = uploadResponse.blobId,
-                blobKey = encryptedBlob.keyBase64,
-                blobNonce = encryptedBlob.nonceBase64,
-                mimeType = mimeType,
-                fileName = fileName,
-                sizeBytes = encryptedBlob.originalSizeBytes,
-                durationMs = durationMs,
-                localFilePath = localPreviewFile.absolutePath,
-                blobState = MessageEntity.BLOB_UPLOADED,
-                timestamp = now,
-                isRead = true,
-            ),
+        messageDao.updateBlobPaths(
+            localId = localId,
+            encryptedPath = null,
+            decryptedPath = localPreviewFile.absolutePath,
+            blobState = MessageEntity.BLOB_UPLOADED,
+            errorCode = null,
         )
+        clearUploadProgress(localId)
 
         outboxDao.enqueueMessage(
             PendingOutboxEntity(
@@ -359,21 +504,14 @@ class MessagingRepository @Inject constructor(
         }
     }
 
-    /**
-     * Handles incoming message_receive frames:
-     * 1. Deduplicates by server msg_id.
-     * 2. Immediately persists locally and sends message_ack so RelayServer deletes it.
-     * 3. Decrypts envelope using sender's Ed25519 + X25519 public keys.
-     * 4. Auto-downloads voice blobs if enabled in settings.
-     */
-    suspend fun handleIncomingMessage(frame: WsServerFrame.MessageReceive): MessageEntity? =
+    suspend fun handleIncomingMessage(frame: WsServerFrame.MessageReceive): IncomingMessageOutcome =
         withContext(Dispatchers.IO) {
-            val identity = identityStore.currentIdentity() ?: return@withContext null
+            val identity = identityStore.currentIdentity() ?: return@withContext IncomingMessageOutcome.Ignored
 
             val existing = messageDao.getByServerMsgId(frame.msgId)
             if (existing != null) {
                 sendOrQueueMessageAck(frame.msgId)
-                return@withContext null
+                return@withContext IncomingMessageOutcome.Ignored
             }
 
             val peerKeysResult = contactsRepository.getOrFetchPeerPublicKeys(frame.from)
@@ -389,6 +527,47 @@ class MessagingRepository @Inject constructor(
                 )
                 is ApiResult.HttpError -> CryptoResult.Failure("peer_keys_${peerKeysResult.errorCode}")
                 is ApiResult.NetworkError -> CryptoResult.Failure("peer_keys_unavailable")
+            }
+
+            if (envelopeResult is CryptoResult.Success) {
+                val env = envelopeResult.value
+                val action = env.action
+                if (!action.isNullOrBlank()) {
+                    sendOrQueueMessageAck(frame.msgId)
+                    when (action) {
+                        MessageEnvelope.ACTION_EDIT -> {
+                            val target = env.targetMsgId
+                            val newText = env.text
+                            if (!target.isNullOrBlank() && !newText.isNullOrBlank()) {
+                                messageDao.updateEditedTextByWireId(
+                                    targetId = target,
+                                    newText = newText,
+                                    editedAt = env.editedAt ?: System.currentTimeMillis(),
+                                )
+                            }
+                            return@withContext IncomingMessageOutcome.Ignored
+                        }
+                        MessageEnvelope.ACTION_DELETE -> {
+                            val target = env.targetMsgId
+                            if (!target.isNullOrBlank()) {
+                                messageDao.getByAnyWireId(target)?.let { old ->
+                                    MediaStorageHelper.secureDeleteFile(old.localFilePath)
+                                    MediaStorageHelper.secureDeleteFile(old.localEncryptedBlobPath)
+                                    messageDao.deleteByLocalId(old.localId)
+                                }
+                            }
+                            return@withContext IncomingMessageOutcome.Ignored
+                        }
+                        else -> {
+                            return@withContext IncomingMessageOutcome.ControlEnvelope(
+                                senderCode = frame.from,
+                                envelope = env,
+                                blobId = frame.blobId,
+                                ts = frame.ts,
+                            )
+                        }
+                    }
+                }
             }
 
             val isViewingSender = activeChatPeer == frame.from
@@ -442,21 +621,17 @@ class MessagingRepository @Inject constructor(
             val saved = messageEntity.copy(localId = insertedId)
             val autoDownloadVoice = runCatching { appPreferences.settingsFlow.first().autoDownloadVoice }
                 .getOrDefault(true)
-            if (autoDownloadVoice &&
-                saved.kind == MessageEntity.KIND_VOICE &&
+            val isImage = saved.mimeType?.startsWith("image/") == true
+            if ((autoDownloadVoice && saved.kind == MessageEntity.KIND_VOICE || isImage) &&
                 saved.blobId != null &&
                 saved.blobKey != null &&
                 saved.blobNonce != null
             ) {
                 downloadAndDecryptBlob(saved.localId)
             }
-            saved
+            IncomingMessageOutcome.SavedChatMessage(saved)
         }
 
-    /**
-     * Downloads encrypted blob completely to disk first (since RelayServer deletes it
-     * immediately after download finishes), then decrypts locally into a playable/viewable file.
-     */
     suspend fun downloadAndDecryptBlob(localId: Long): CryptoResult<File> = withContext(Dispatchers.IO) {
         val message = messageDao.getByLocalId(localId)
             ?: return@withContext CryptoResult.Failure("message_not_found")
@@ -604,6 +779,14 @@ class MessagingRepository @Inject constructor(
                 outboxDao.recordRetry(item.clientMsgId, null, System.currentTimeMillis())
             }
         }
+    }
+
+    private fun setUploadProgress(localId: Long, progress: Float) {
+        _uploadProgressByLocalId.update { it + (localId to progress.coerceIn(0f, 1f)) }
+    }
+
+    private fun clearUploadProgress(localId: Long) {
+        _uploadProgressByLocalId.update { it - localId }
     }
 
     private fun resolveDisplayName(uri: Uri): String? {

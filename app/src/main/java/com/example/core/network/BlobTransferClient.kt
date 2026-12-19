@@ -9,10 +9,12 @@ import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -24,6 +26,7 @@ import javax.inject.Singleton
  *
  * - POST /blobs uses raw application/octet-stream (NOT multipart/form-data) with
  *   headers X-Recipient and X-Blob-Kind (file|voice).
+ * - Reports exact streaming byte upload progress for chat donut indicators.
  * - GET /blobs/{id} streams ciphertext straight to local storage BEFORE returning,
  *   because the server deletes each blob immediately after download completes.
  */
@@ -43,24 +46,45 @@ class BlobTransferClient @Inject constructor(
         recipientCode: String,
         kind: BlobKind,
         encryptedBytes: ByteArray,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)? = null,
     ): ApiResult<BlobUploadResponse> = withContext(Dispatchers.IO) {
         val baseUrl = ServerUrlValidator.normalizeHttpsBaseUrl(identityStore.getServerBaseUrl())
             ?: return@withContext ApiResult.HttpError(400, "invalid_server_url")
         val token = identityStore.currentAuthToken()
             ?: return@withContext ApiResult.HttpError(401, "missing_auth_token")
 
+        val totalBytes = encryptedBytes.size.toLong()
+        onProgress?.invoke(0L, totalBytes)
+
+        val streamingBody = object : RequestBody() {
+            override fun contentType(): MediaType = OCTET_STREAM
+            override fun contentLength(): Long = totalBytes
+
+            override fun writeTo(sink: BufferedSink) {
+                var offset = 0
+                while (offset < encryptedBytes.size) {
+                    val chunkSize = minOf(UPLOAD_CHUNK_SIZE, encryptedBytes.size - offset)
+                    sink.write(encryptedBytes, offset, chunkSize)
+                    sink.flush()
+                    offset += chunkSize
+                    onProgress?.invoke(offset.toLong(), totalBytes)
+                }
+            }
+        }
+
         val request = Request.Builder()
             .url("$baseUrl/blobs")
             .header("Authorization", "Bearer $token")
             .header("X-Recipient", recipientCode)
             .header("X-Blob-Kind", kind.wireValue)
-            .post(encryptedBytes.toRequestBody(OCTET_STREAM))
+            .post(streamingBody)
             .build()
 
         try {
             okHttpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string()
                 if (response.isSuccessful && !rawBody.isNullOrBlank()) {
+                    onProgress?.invoke(totalBytes, totalBytes)
                     val parsed = uploadAdapter.fromJson(rawBody)
                         ?: return@withContext ApiResult.HttpError(response.code, "invalid_blob_response")
                     ApiResult.Success(parsed, response.code)
@@ -151,6 +175,7 @@ class BlobTransferClient @Inject constructor(
     companion object {
         private const val BLOB_DIR_NAME = "encrypted_blobs"
         private const val STREAM_BUFFER_SIZE = 16 * 1024
+        private const val UPLOAD_CHUNK_SIZE = 16 * 1024
         private val OCTET_STREAM = "application/octet-stream".toMediaType()
     }
 }

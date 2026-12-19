@@ -30,10 +30,10 @@ class NotificationHelper @Inject constructor(
     fun ensureChannels() {
         val serviceChannel = NotificationChannel(
             CHANNEL_RELAY_SERVICE,
-            "xCall Connection",
+            "xMessenger Connection",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Keeps xCall ready to receive private calls and messages"
+            description = "Keeps xMessenger ready to receive private calls and messages"
             setShowBadge(false)
         }
 
@@ -232,7 +232,7 @@ class NotificationHelper @Inject constructor(
         val body = if (language == AppLanguage.FA) {
             "$fromCode درخواست ارتباط ارسال کرده است"
         } else {
-            "$fromCode wants to connect on xCall"
+            "$fromCode wants to connect on xMessenger"
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {

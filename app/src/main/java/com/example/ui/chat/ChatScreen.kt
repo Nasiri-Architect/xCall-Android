@@ -8,8 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,16 +40,21 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -56,7 +63,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -79,6 +88,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -88,6 +98,11 @@ import coil.compose.AsyncImage
 import com.example.core.audio.VoicePlaybackState
 import com.example.core.data.db.MessageEntity
 import com.example.core.util.FormatUtils
+import com.example.ui.components.DonutUploadMiniProgress
+import com.example.ui.components.DonutUploadProgressOverlay
+import com.example.ui.components.FullScreenImageViewerDialog
+import com.example.ui.components.ManagedMediaItem
+import com.example.ui.components.MediaManagerSheet
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
@@ -111,10 +126,16 @@ fun ChatScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recorderState by viewModel.recorderState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
     var showMicRationale by remember { mutableStateOf(false) }
+    var selectedMessageForMenu by remember { mutableStateOf<MessageEntity?>(null) }
+    var editingMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var deletingMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var viewingImageMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var showMediaManager by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -174,6 +195,13 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(state.infoMessage) {
+        state.infoMessage?.let { info ->
+            snackbarHostState.showSnackbar(info)
+            viewModel.clearInfo()
+        }
+    }
+
     val peerTitle = state.peerContact?.displayName ?: peerCode
     val peerSubtitle = FormatUtils.formatLastSeen(
         online = state.peerContact?.isOnline == true,
@@ -201,6 +229,16 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showMediaManager = true },
+                        modifier = Modifier.testTag("chat_media_manager_button"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.FolderOpen,
+                            contentDescription = strings.mediaManager,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(
                         onClick = { onInitiateCall(peerCode) },
                         modifier = Modifier.testTag("chat_call_button"),
@@ -363,16 +401,230 @@ fun ChatScreen(
                 items(state.messages, key = { it.localId }) { msg ->
                     ChatMessageBubble(
                         message = msg,
+                        uploadFraction = uploadProgress[msg.localId],
                         isDownloading = state.downloadingMessageIds.contains(msg.localId),
                         playbackState = playbackState,
                         onPlayOrDownloadVoice = { viewModel.playOrDownloadVoice(msg) },
                         onDownloadFile = { viewModel.downloadBlob(msg.localId) },
+                        onViewImage = { viewingImageMessage = msg },
+                        onOpenMenu = { selectedMessageForMenu = msg },
                         onSeekVoice = { pos -> viewModel.seekVoice("msg_${msg.localId}", pos) },
                         onCycleSpeed = viewModel::cyclePlaybackSpeed,
                     )
                 }
             }
         }
+    }
+
+    selectedMessageForMenu?.let { msg ->
+        val localFile = msg.localFilePath?.let { File(it) }?.takeIf { it.exists() }
+        val isImage = msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") == true
+        val isOutgoing = msg.direction == MessageEntity.DIR_OUTGOING
+
+        ModalBottomSheet(onDismissRequest = { selectedMessageForMenu = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                if (localFile != null && msg.kind != MessageEntity.KIND_TEXT) {
+                    ListItem(
+                        headlineContent = {
+                            Text(if (msg.kind == MessageEntity.KIND_VOICE) strings.play else strings.openOrView)
+                        },
+                        leadingContent = {
+                            Icon(
+                                if (msg.kind == MessageEntity.KIND_VOICE) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            selectedMessageForMenu = null
+                            when {
+                                msg.kind == MessageEntity.KIND_VOICE -> viewModel.playOrDownloadVoice(msg)
+                                isImage -> viewingImageMessage = msg
+                                else -> viewModel.openMessageFile(context, msg)
+                            }
+                        },
+                    )
+                    ListItem(
+                        headlineContent = { Text(strings.saveToStorage) },
+                        leadingContent = { Icon(Icons.Rounded.SaveAlt, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMessageForMenu = null
+                            viewModel.saveMessageMediaToStorage(
+                                context = context,
+                                message = msg,
+                                savedMessage = strings.savedToStorageMsg,
+                                failedMessage = strings.saveFailedMsg,
+                            )
+                        },
+                    )
+                }
+
+                if (isOutgoing && (msg.kind == MessageEntity.KIND_TEXT || !msg.text.isNullOrBlank())) {
+                    ListItem(
+                        headlineContent = { Text(strings.editMessage) },
+                        leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMessageForMenu = null
+                            editingMessage = msg
+                        },
+                    )
+                }
+
+                ListItem(
+                    headlineContent = { Text(strings.deleteForMe, color = CallDanger) },
+                    leadingContent = {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = CallDanger)
+                    },
+                    modifier = Modifier.clickable {
+                        selectedMessageForMenu = null
+                        deletingMessage = msg
+                    },
+                )
+            }
+        }
+    }
+
+    editingMessage?.let { msg ->
+        var draftText by remember(msg.localId) { mutableStateOf(msg.text.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editingMessage = null },
+            title = { Text(strings.editMessageTitle) },
+            text = {
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it },
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_message_input"),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.editMessage(msg.localId, draftText)
+                        editingMessage = null
+                    },
+                    enabled = draftText.isNotBlank(),
+                ) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMessage = null }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    deletingMessage?.let { msg ->
+        val isOutgoing = msg.direction == MessageEntity.DIR_OUTGOING
+        AlertDialog(
+            onDismissRequest = { deletingMessage = null },
+            title = { Text(strings.deleteMessageTitle) },
+            text = { Text(strings.deleteMessageBody) },
+            confirmButton = {
+                if (isOutgoing) {
+                    Button(
+                        onClick = {
+                            viewModel.deleteMessage(msg.localId, forEveryone = true)
+                            deletingMessage = null
+                        },
+                    ) { Text(strings.deleteForEveryone) }
+                } else {
+                    Button(
+                        onClick = {
+                            viewModel.deleteMessage(msg.localId, forEveryone = false)
+                            deletingMessage = null
+                        },
+                    ) { Text(strings.deleteForMe) }
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (isOutgoing) {
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteMessage(msg.localId, forEveryone = false)
+                                deletingMessage = null
+                            },
+                        ) { Text(strings.deleteForMe) }
+                    }
+                    TextButton(onClick = { deletingMessage = null }) { Text(strings.cancel) }
+                }
+            },
+        )
+    }
+
+    viewingImageMessage?.let { msg ->
+        val file = msg.localFilePath?.let { File(it) }?.takeIf { it.exists() }
+        if (file != null) {
+            FullScreenImageViewerDialog(
+                file = file,
+                title = msg.fileName ?: strings.photoLabel,
+                onSave = {
+                    viewModel.saveMessageMediaToStorage(
+                        context = context,
+                        message = msg,
+                        savedMessage = strings.savedToStorageMsg,
+                        failedMessage = strings.saveFailedMsg,
+                    )
+                },
+                onDelete = { viewModel.deleteMessage(msg.localId, forEveryone = msg.direction == MessageEntity.DIR_OUTGOING) },
+                onDismiss = { viewingImageMessage = null },
+            )
+        } else {
+            viewingImageMessage = null
+        }
+    }
+
+    if (showMediaManager) {
+        val managedItems = remember(state.messages) {
+            state.messages
+                .filter { it.kind == MessageEntity.KIND_FILE || it.kind == MessageEntity.KIND_VOICE }
+                .map { msg ->
+                    ManagedMediaItem(
+                        id = msg.localId,
+                        title = msg.fileName ?: if (msg.kind == MessageEntity.KIND_VOICE) strings.voiceMessageLabel else strings.attachmentLabel,
+                        mimeType = msg.mimeType,
+                        isVoice = msg.kind == MessageEntity.KIND_VOICE,
+                        sizeBytes = msg.sizeBytes,
+                        durationMs = msg.durationMs,
+                        timestamp = msg.timestamp,
+                        localFile = msg.localFilePath?.let { File(it) }?.takeIf { it.exists() },
+                    )
+                }
+                .reversed()
+        }
+        MediaManagerSheet(
+            items = managedItems,
+            onViewPhoto = { item ->
+                showMediaManager = false
+                viewingImageMessage = state.messages.firstOrNull { it.localId == item.id }
+            },
+            onPlayVoice = { item ->
+                showMediaManager = false
+                state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.playOrDownloadVoice(it) }
+            },
+            onOpenFile = { item ->
+                state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.openMessageFile(context, it) }
+            },
+            onDownload = { item -> viewModel.downloadBlob(item.id) },
+            onSaveToStorage = { item ->
+                state.messages.firstOrNull { it.localId == item.id }?.let { msg ->
+                    viewModel.saveMessageMediaToStorage(
+                        context = context,
+                        message = msg,
+                        savedMessage = strings.savedToStorageMsg,
+                        failedMessage = strings.saveFailedMsg,
+                    )
+                }
+            },
+            onDeleteCompletely = { item ->
+                val msg = state.messages.firstOrNull { it.localId == item.id }
+                viewModel.deleteMessage(item.id, forEveryone = msg?.direction == MessageEntity.DIR_OUTGOING)
+            },
+            onDismiss = { showMediaManager = false },
+        )
     }
 
     if (showMicRationale) {
@@ -395,13 +647,17 @@ fun ChatScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
     message: MessageEntity,
+    uploadFraction: Float?,
     isDownloading: Boolean,
     playbackState: VoicePlaybackState,
     onPlayOrDownloadVoice: () -> Unit,
     onDownloadFile: () -> Unit,
+    onViewImage: () -> Unit,
+    onOpenMenu: () -> Unit,
     onSeekVoice: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
 ) {
@@ -427,7 +683,21 @@ private fun ChatMessageBubble(
         Surface(
             color = containerColor,
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.widthIn(max = 290.dp),
+            modifier = Modifier
+                .widthIn(max = 290.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .combinedClickable(
+                    onClick = {
+                        val isImage = message.kind == MessageEntity.KIND_FILE && message.mimeType?.startsWith("image/") == true
+                        val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
+                        if (isImage && hasFile && uploadFraction == null) {
+                            onViewImage()
+                        } else {
+                            onOpenMenu()
+                        }
+                    },
+                    onLongClick = onOpenMenu,
+                ),
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 when (message.kind) {
@@ -447,33 +717,37 @@ private fun ChatMessageBubble(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            IconButton(
-                                onClick = onPlayOrDownloadVoice,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            ) {
-                                when {
-                                    isDownloading -> CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    message.localFilePath == null -> Icon(
-                                        Icons.Rounded.Download,
-                                        contentDescription = strings.download,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                    isPlaying -> Icon(
-                                        Icons.Rounded.Pause,
-                                        contentDescription = strings.pause,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                    else -> Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = strings.play,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                    )
+                            if (uploadFraction != null) {
+                                DonutUploadMiniProgress(progress = uploadFraction, ringSize = 44.dp)
+                            } else {
+                                IconButton(
+                                    onClick = onPlayOrDownloadVoice,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                ) {
+                                    when {
+                                        isDownloading -> CircularProgressIndicator(
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        message.localFilePath == null -> Icon(
+                                            Icons.Rounded.Download,
+                                            contentDescription = strings.download,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        isPlaying -> Icon(
+                                            Icons.Rounded.Pause,
+                                            contentDescription = strings.pause,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        else -> Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = strings.play,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                    }
                                 }
                             }
 
@@ -483,7 +757,7 @@ private fun ChatMessageBubble(
                                     onValueChange = { fraction ->
                                         if (dur > 0L) onSeekVoice((fraction * dur).toLong())
                                     },
-                                    enabled = message.localFilePath != null && dur > 0L,
+                                    enabled = message.localFilePath != null && dur > 0L && uploadFraction == null,
                                     modifier = Modifier.height(24.dp),
                                 )
                                 Row(
@@ -513,15 +787,25 @@ private fun ChatMessageBubble(
                         val isImage = message.mimeType?.startsWith("image/") == true
                         val localFile = message.localFilePath?.let { File(it) }?.takeIf { it.exists() }
                         if (isImage && localFile != null) {
-                            AsyncImage(
-                                model = localFile,
-                                contentDescription = message.fileName ?: strings.photoLabel,
-                                contentScale = ContentScale.Crop,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(190.dp)
+                                    .height(200.dp)
                                     .clip(RoundedCornerShape(12.dp)),
-                            )
+                            ) {
+                                AsyncImage(
+                                    model = localFile,
+                                    contentDescription = message.fileName ?: strings.photoLabel,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (uploadFraction != null) {
+                                    DonutUploadProgressOverlay(
+                                        progress = uploadFraction,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                         } else {
                             Row(
@@ -529,13 +813,17 @@ private fun ChatMessageBubble(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = localFile == null && !isDownloading, onClick = onDownloadFile),
+                                    .clickable(enabled = localFile == null && !isDownloading && uploadFraction == null, onClick = onDownloadFile),
                             ) {
-                                Icon(
-                                    imageVector = if (isImage) Icons.Rounded.Image else Icons.Rounded.InsertDriveFile,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
+                                if (uploadFraction != null) {
+                                    DonutUploadMiniProgress(progress = uploadFraction)
+                                } else {
+                                    Icon(
+                                        imageVector = if (isImage) Icons.Rounded.Image else Icons.Rounded.InsertDriveFile,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = message.fileName ?: strings.attachmentLabel,
@@ -549,7 +837,7 @@ private fun ChatMessageBubble(
                                         color = contentColor.copy(alpha = 0.7f),
                                     )
                                 }
-                                if (localFile == null) {
+                                if (localFile == null && uploadFraction == null) {
                                     if (isDownloading) {
                                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                     } else {
@@ -580,6 +868,14 @@ private fun ChatMessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    if (message.isEdited) {
+                        Text(
+                            text = strings.editedLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontStyle = FontStyle.Italic,
+                            color = contentColor.copy(alpha = 0.6f),
+                        )
+                    }
                     Text(
                         text = FormatUtils.formatTimeShort(message.timestamp, language),
                         style = MaterialTheme.typography.labelMedium,

@@ -12,8 +12,11 @@ import androidx.room.RoomDatabase
         CallLogEntity::class,
         PendingOutboxEntity::class,
         PendingEventAckEntity::class,
+        GroupEntity::class,
+        GroupMessageEntity::class,
+        StoryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class HamAvaDatabase : RoomDatabase() {
@@ -22,6 +25,9 @@ abstract class HamAvaDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun callLogDao(): CallLogDao
     abstract fun outboxDao(): OutboxDao
+    abstract fun groupDao(): GroupDao
+    abstract fun groupMessageDao(): GroupMessageDao
+    abstract fun storyDao(): StoryDao
 
     companion object {
         const val DB_NAME = "hamava.db"

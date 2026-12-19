@@ -1,22 +1,30 @@
 // app/src/main/java/com/example/ui/home/HomeViewModel.kt
 package com.example.ui.home
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.crypto.StoredIdentity
 import com.example.core.data.db.CallLogEntity
 import com.example.core.data.db.ContactEntity
 import com.example.core.data.db.ContactRequestEntity
+import com.example.core.data.db.GroupEntity
 import com.example.core.data.db.MessageEntity
+import com.example.core.data.db.StoryEntity
 import com.example.core.data.repository.CallHistoryRepository
 import com.example.core.data.repository.ContactsRepository
 import com.example.core.data.repository.IdentityRepository
 import com.example.core.data.repository.MessagingRepository
+import com.example.core.data.repository.SocialRepository
 import com.example.core.model.UserCode
 import com.example.core.network.ApiResult
 import com.example.core.service.WebSocketSession
 import com.example.core.service.WsConnectionState
 import com.example.core.util.FormatUtils
+import com.example.core.util.MediaStorageHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +32,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 data class HomeUiState(
@@ -36,10 +46,31 @@ data class HomeUiState(
     val lastMessagesByPeer: Map<String, MessageEntity> = emptyMap(),
     val unreadCountsByPeer: Map<String, Int> = emptyMap(),
     val totalUnreadCount: Int = 0,
+    val groups: List<GroupEntity> = emptyList(),
+    val activeStories: List<StoryEntity> = emptyList(),
+    val totalGroupUnread: Int = 0,
     val recentCalls: List<CallLogEntity> = emptyList(),
     val pendingOutboxCount: Int = 0,
     val isRefreshing: Boolean = false,
     val statusBanner: String? = null,
+)
+
+private data class HomeCoreData(
+    val identity: StoredIdentity?,
+    val ws: WsConnectionState,
+    val contacts: List<ContactEntity>,
+    val blocked: List<ContactEntity>,
+    val incoming: List<ContactRequestEntity>,
+    val outgoing: List<ContactRequestEntity>,
+)
+
+private data class HomeSocialData(
+    val lastMsgs: List<MessageEntity>,
+    val unreadMap: Map<String, Int>,
+    val groups: List<GroupEntity>,
+    val stories: List<StoryEntity>,
+    val calls: List<CallLogEntity>,
+    val pendingCount: Int,
 )
 
 @HiltViewModel
@@ -47,6 +78,7 @@ class HomeViewModel @Inject constructor(
     private val identityRepository: IdentityRepository,
     private val contactsRepository: ContactsRepository,
     private val messagingRepository: MessagingRepository,
+    private val socialRepository: SocialRepository,
     private val callHistoryRepository: CallHistoryRepository,
     private val wsSession: WebSocketSession,
 ) : ViewModel() {
@@ -55,53 +87,65 @@ class HomeViewModel @Inject constructor(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val coreFlow = combine(
         identityRepository.identityFlow,
         wsSession.connectionState,
         contactsRepository.observeAcceptedContacts(),
         contactsRepository.observeBlockedContacts(),
         contactsRepository.observeIncomingRequests(),
         contactsRepository.observeOutgoingRequests(),
-        messagingRepository.observeLastMessagesPerPeer(),
-        messagingRepository.observeUnreadCountsPerPeer(),
-        callHistoryRepository.observeAllCalls(),
-        messagingRepository.observePendingOutboxCount(),
-        _isRefreshing,
-        _statusBanner,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
-        val identity = values[0] as? com.example.core.crypto.StoredIdentity
-        val ws = values[1] as WsConnectionState
-        @Suppress("UNCHECKED_CAST")
-        val contacts = values[2] as List<ContactEntity>
-        @Suppress("UNCHECKED_CAST")
-        val blocked = values[3] as List<ContactEntity>
-        @Suppress("UNCHECKED_CAST")
-        val incoming = values[4] as List<ContactRequestEntity>
-        @Suppress("UNCHECKED_CAST")
-        val outgoing = values[5] as List<ContactRequestEntity>
-        @Suppress("UNCHECKED_CAST")
-        val lastMsgs = values[6] as List<MessageEntity>
-        @Suppress("UNCHECKED_CAST")
-        val unreadMap = values[7] as Map<String, Int>
-        @Suppress("UNCHECKED_CAST")
-        val calls = values[8] as List<CallLogEntity>
-        val pendingCount = values[9] as Int
-        val refreshing = values[10] as Boolean
-        val banner = values[11] as String?
+        HomeCoreData(
+            identity = values[0] as? StoredIdentity,
+            ws = values[1] as WsConnectionState,
+            contacts = values[2] as List<ContactEntity>,
+            blocked = values[3] as List<ContactEntity>,
+            incoming = values[4] as List<ContactRequestEntity>,
+            outgoing = values[5] as List<ContactRequestEntity>,
+        )
+    }
 
+    private val socialFlow = combine(
+        messagingRepository.observeLastMessagesPerPeer(),
+        messagingRepository.observeUnreadCountsPerPeer(),
+        socialRepository.observeGroups(),
+        socialRepository.observeActiveStories(),
+        callHistoryRepository.observeAllCalls(),
+        messagingRepository.observePendingOutboxCount(),
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        HomeSocialData(
+            lastMsgs = values[0] as List<MessageEntity>,
+            unreadMap = values[1] as Map<String, Int>,
+            groups = values[2] as List<GroupEntity>,
+            stories = values[3] as List<StoryEntity>,
+            calls = values[4] as List<CallLogEntity>,
+            pendingCount = values[5] as Int,
+        )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        coreFlow,
+        socialFlow,
+        _isRefreshing,
+        _statusBanner,
+    ) { core, social, refreshing, banner ->
         HomeUiState(
-            myCode = identity?.code.orEmpty(),
-            wsState = ws,
-            contacts = contacts,
-            blockedContacts = blocked,
-            incomingRequests = incoming,
-            outgoingRequests = outgoing,
-            lastMessagesByPeer = lastMsgs.associateBy { it.peerCode },
-            unreadCountsByPeer = unreadMap,
-            totalUnreadCount = unreadMap.values.sum(),
-            recentCalls = calls.take(30),
-            pendingOutboxCount = pendingCount,
+            myCode = core.identity?.code.orEmpty(),
+            wsState = core.ws,
+            contacts = core.contacts,
+            blockedContacts = core.blocked,
+            incomingRequests = core.incoming,
+            outgoingRequests = core.outgoing,
+            lastMessagesByPeer = social.lastMsgs.associateBy { it.peerCode },
+            unreadCountsByPeer = social.unreadMap,
+            totalUnreadCount = social.unreadMap.values.sum(),
+            groups = social.groups,
+            activeStories = social.stories,
+            totalGroupUnread = social.groups.sumOf { it.unreadCount },
+            recentCalls = social.calls.take(30),
+            pendingOutboxCount = social.pendingCount,
             isRefreshing = refreshing,
             statusBanner = banner,
         )
@@ -113,6 +157,7 @@ class HomeViewModel @Inject constructor(
 
     init {
         refreshContacts()
+        purgeExpiredStories()
     }
 
     fun refreshContacts() {
@@ -121,33 +166,95 @@ class HomeViewModel @Inject constructor(
             when (val res = contactsRepository.refreshContactsAndRequests()) {
                 is ApiResult.Success -> Unit
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطا در به‌روزرسانی لیست مخاطبین"
+                is ApiResult.NetworkError -> _statusBanner.value = "Could not refresh contacts."
             }
             _isRefreshing.value = false
+        }
+    }
+
+    fun purgeExpiredStories() {
+        viewModelScope.launch { socialRepository.purgeExpiredStories() }
+    }
+
+    fun createGroupOrChannel(
+        name: String,
+        description: String,
+        isChannel: Boolean,
+        selectedMemberCodes: List<String>,
+        onCreated: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = socialRepository.createGroupOrChannel(name, description, isChannel, selectedMemberCodes)
+            res.onSuccess { group -> onCreated(group.groupId) }
+                .onFailure { err -> _statusBanner.value = err.message ?: "create_group_failed" }
+        }
+    }
+
+    fun postTextStory(text: String, bgColorHex: String) {
+        viewModelScope.launch {
+            val res = socialRepository.postTextStory(text, bgColorHex)
+            res.onFailure { _statusBanner.value = it.message ?: "post_story_failed" }
+        }
+    }
+
+    fun postPhotoStory(uri: Uri, caption: String?) {
+        viewModelScope.launch {
+            val res = socialRepository.postPhotoStory(uri, caption)
+            res.onFailure { _statusBanner.value = it.message ?: "post_story_failed" }
+        }
+    }
+
+    fun markStoryViewed(storyId: String) {
+        viewModelScope.launch { socialRepository.markStoryViewed(storyId) }
+    }
+
+    fun deleteStory(storyId: String) {
+        viewModelScope.launch { socialRepository.deleteStoryCompletely(storyId, notifyContacts = true) }
+    }
+
+    fun saveStoryPhotoToStorage(
+        context: Context,
+        story: StoryEntity,
+        savedMessage: (String) -> String,
+        failedMessage: String,
+    ) {
+        val path = story.localFilePath ?: return
+        val file = File(path)
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                MediaStorageHelper.saveToDeviceStorage(
+                    context = context,
+                    sourceFile = file,
+                    displayName = "story_${story.storyId}.jpg",
+                    mimeType = story.mimeType ?: "image/jpeg",
+                )
+            }
+            res.onSuccess { _statusBanner.value = savedMessage(it) }
+                .onFailure { _statusBanner.value = failedMessage }
         }
     }
 
     fun sendContactRequest(rawCode: String) {
         val code = UserCode.normalize(rawCode)
         if (!UserCode.isValid(code)) {
-            _statusBanner.value = "کد واردشده باید دقیقاً ۵ کاراکتر از حروف و اعداد مجاز باشد."
+            _statusBanner.value = "ID must be 5 valid characters."
             return
         }
         if (code == identityRepository.currentIdentity()?.code) {
-            _statusBanner.value = "نمی‌توانید کد خودتان را به مخاطبین اضافه کنید."
+            _statusBanner.value = "You cannot add your own ID."
             return
         }
         viewModelScope.launch {
             when (val res = contactsRepository.sendContactRequest(code)) {
                 is ApiResult.Success -> {
                     _statusBanner.value = if (res.data.status == "already_contacts") {
-                        "این کاربر از قبل در لیست مخاطبین شما است."
+                        "Already in your contacts."
                     } else {
-                        "درخواست مخاطب برای $code ارسال شد."
+                        "Request sent to $code."
                     }
                 }
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "ارسال درخواست ناموفق بود. اینترنت را بررسی کنید."
+                is ApiResult.NetworkError -> _statusBanner.value = "Failed to send request. Check connection."
             }
         }
     }
@@ -155,9 +262,9 @@ class HomeViewModel @Inject constructor(
     fun acceptRequest(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.acceptContactRequest(code)) {
-                is ApiResult.Success -> _statusBanner.value = "مخاطب $code تأیید و اضافه شد."
+                is ApiResult.Success -> _statusBanner.value = "$code added to contacts."
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطای شبکه هنگام قبول درخواست."
+                is ApiResult.NetworkError -> _statusBanner.value = "Network error while accepting."
             }
         }
     }
@@ -165,9 +272,9 @@ class HomeViewModel @Inject constructor(
     fun rejectRequest(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.rejectContactRequest(code)) {
-                is ApiResult.Success -> _statusBanner.value = "درخواست $code رد شد."
+                is ApiResult.Success -> _statusBanner.value = "Request from $code declined."
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطای شبکه هنگام رد درخواست."
+                is ApiResult.NetworkError -> _statusBanner.value = "Network error while declining."
             }
         }
     }
@@ -175,16 +282,16 @@ class HomeViewModel @Inject constructor(
     fun setLocalAlias(code: String, alias: String) {
         viewModelScope.launch {
             contactsRepository.setLocalAlias(code, alias)
-            _statusBanner.value = "نام محلی مخاطب ذخیره شد (فقط روی این گوشی)."
+            _statusBanner.value = "Local name saved on this device."
         }
     }
 
     fun deleteContact(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.deleteContact(code)) {
-                is ApiResult.Success -> _statusBanner.value = "مخاطب $code حذف شد."
+                is ApiResult.Success -> _statusBanner.value = "$code removed."
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطای شبکه هنگام حذف مخاطب."
+                is ApiResult.NetworkError -> _statusBanner.value = "Network error while removing contact."
             }
         }
     }
@@ -192,9 +299,9 @@ class HomeViewModel @Inject constructor(
     fun blockContact(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.blockContact(code)) {
-                is ApiResult.Success -> _statusBanner.value = "کاربر $code مسدود شد."
+                is ApiResult.Success -> _statusBanner.value = "$code blocked."
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطای شبکه هنگام مسدودسازی."
+                is ApiResult.NetworkError -> _statusBanner.value = "Network error while blocking."
             }
         }
     }
@@ -202,9 +309,9 @@ class HomeViewModel @Inject constructor(
     fun unblockContact(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.unblockContact(code)) {
-                is ApiResult.Success -> _statusBanner.value = "مسدودیت کاربر $code برداشته شد."
+                is ApiResult.Success -> _statusBanner.value = "$code unblocked."
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
-                is ApiResult.NetworkError -> _statusBanner.value = "خطای شبکه هنگام رفع مسدودیت."
+                is ApiResult.NetworkError -> _statusBanner.value = "Network error while unblocking."
             }
         }
     }

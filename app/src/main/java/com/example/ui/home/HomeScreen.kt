@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,12 +37,15 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.CallReceived
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -50,6 +55,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -57,8 +63,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -69,11 +79,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,18 +96,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.data.db.CallLogEntity
 import com.example.core.data.db.ContactEntity
 import com.example.core.data.db.ContactRequestEntity
+import com.example.core.data.db.GroupEntity
 import com.example.core.data.db.MessageEntity
+import com.example.core.data.db.StoryEntity
 import com.example.core.model.UserCode
 import com.example.core.service.RelayConnectionService
 import com.example.core.service.WsConnectionState
 import com.example.core.util.FormatUtils
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.social.CreateStoryDialog
+import com.example.ui.social.StoriesBar
+import com.example.ui.social.StoryViewerDialog
 import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOffline
 import com.example.ui.theme.StatusOnline
@@ -105,6 +121,7 @@ import com.example.ui.theme.StatusOnline
 @Composable
 fun HomeScreen(
     onOpenChat: (peerCode: String, startVoiceRecord: Boolean) -> Unit,
+    onOpenGroup: (groupId: String) -> Unit,
     onInitiateCall: (peerCode: String) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -116,6 +133,9 @@ fun HomeScreen(
 
     var selectedSection by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var showCreateStoryDialog by remember { mutableStateOf(false) }
+    var activeStoriesToView by remember { mutableStateOf<List<StoryEntity>?>(null) }
     var renameTarget by remember { mutableStateOf<ContactEntity?>(null) }
     var askedNotifOnce by rememberSaveable { mutableStateOf(false) }
     var hasNotifPermission by remember {
@@ -135,6 +155,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
+        viewModel.purgeExpiredStories()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && !askedNotifOnce) {
             askedNotifOnce = true
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -152,12 +173,17 @@ fun HomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    if (selectedSection == 3) showCreateGroupDialog = true else showAddDialog = true
+                },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_contact_fab"),
             ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = strings.addContact)
+                Icon(
+                    imageVector = if (selectedSection == 3) Icons.Rounded.GroupAdd else Icons.Rounded.PersonAdd,
+                    contentDescription = if (selectedSection == 3) strings.createGroupOrChannel else strings.addContact,
+                )
             }
         },
     ) { innerPadding ->
@@ -192,6 +218,16 @@ fun HomeScreen(
                 )
             }
 
+            item {
+                StoriesBar(
+                    myCode = state.myCode,
+                    stories = state.activeStories,
+                    contacts = state.contacts,
+                    onAddStory = { showCreateStoryDialog = true },
+                    onOpenAuthorStories = { list -> activeStoriesToView = list },
+                )
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
                 item {
                     NotificationsPromptCard(
@@ -207,28 +243,40 @@ fun HomeScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = selectedSection == 0,
-                        onClick = { selectedSection = 0 },
-                        label = { Text(strings.tabContacts(state.contacts.size)) },
-                        modifier = Modifier.testTag("tab_contacts"),
-                    )
-                    FilterChip(
-                        selected = selectedSection == 1,
-                        onClick = { selectedSection = 1 },
-                        label = { Text(strings.tabRequests(state.incomingRequests.size)) },
-                        modifier = Modifier.testTag("tab_requests"),
-                    )
-                    FilterChip(
-                        selected = selectedSection == 2,
-                        onClick = { selectedSection = 2 },
-                        label = { Text(strings.tabCalls) },
-                        modifier = Modifier.testTag("tab_recent_calls"),
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = selectedSection == 0,
+                            onClick = { selectedSection = 0 },
+                            label = { Text(strings.tabContacts(state.contacts.size)) },
+                            modifier = Modifier.testTag("tab_contacts"),
+                        )
+                        FilterChip(
+                            selected = selectedSection == 3,
+                            onClick = { selectedSection = 3 },
+                            label = { Text("${strings.groupsAndChannels} (${state.groups.size})") },
+                            modifier = Modifier.testTag("tab_groups"),
+                        )
+                        FilterChip(
+                            selected = selectedSection == 1,
+                            onClick = { selectedSection = 1 },
+                            label = { Text(strings.tabRequests(state.incomingRequests.size)) },
+                            modifier = Modifier.testTag("tab_requests"),
+                        )
+                        FilterChip(
+                            selected = selectedSection == 2,
+                            onClick = { selectedSection = 2 },
+                            label = { Text(strings.tabCalls) },
+                            modifier = Modifier.testTag("tab_recent_calls"),
+                        )
+                    }
                     IconButton(onClick = viewModel::refreshContacts) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -264,6 +312,34 @@ fun HomeScreen(
                                 onRename = { renameTarget = contact },
                                 onBlock = { viewModel.blockContact(contact.code) },
                                 onDelete = { viewModel.deleteContact(contact.code) },
+                            )
+                        }
+                    }
+                }
+
+                3 -> {
+                    item {
+                        OutlinedButton(
+                            onClick = { showCreateGroupDialog = true },
+                            modifier = Modifier.fillMaxWidth().testTag("create_group_button"),
+                        ) {
+                            Icon(Icons.Rounded.GroupAdd, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.createGroupOrChannel)
+                        }
+                    }
+                    if (state.groups.isEmpty()) {
+                        item {
+                            EmptySectionCard(
+                                title = strings.emptyGroupsTitle,
+                                subtitle = strings.emptyGroupsSubtitle,
+                            )
+                        }
+                    } else {
+                        items(state.groups, key = { it.groupId }) { group ->
+                            GroupRowCard(
+                                group = group,
+                                onClick = { onOpenGroup(group.groupId) },
                             )
                         }
                     }
@@ -407,6 +483,50 @@ fun HomeScreen(
         )
     }
 
+    if (showCreateGroupDialog) {
+        CreateGroupDialog(
+            contacts = state.contacts,
+            onDismiss = { showCreateGroupDialog = false },
+            onCreate = { name, desc, isChannel, members ->
+                showCreateGroupDialog = false
+                viewModel.createGroupOrChannel(name, desc, isChannel, members, onOpenGroup)
+            },
+        )
+    }
+
+    if (showCreateStoryDialog) {
+        CreateStoryDialog(
+            onDismiss = { showCreateStoryDialog = false },
+            onPostText = { text, colorHex -> viewModel.postTextStory(text, colorHex) },
+            onPostPhoto = { uri, caption -> viewModel.postPhotoStory(uri, caption) },
+        )
+    }
+
+    activeStoriesToView?.let { list ->
+        val first = list.firstOrNull()
+        val authorName = if (first?.isMine == true) {
+            strings.yourStory
+        } else {
+            state.contacts.firstOrNull { it.code == first?.authorCode }?.displayName ?: first?.authorCode.orEmpty()
+        }
+        StoryViewerDialog(
+            stories = list,
+            authorName = authorName,
+            onMarkViewed = viewModel::markStoryViewed,
+            onSavePhoto = { story ->
+                viewModel.saveStoryPhotoToStorage(
+                    context = context,
+                    story = story,
+                    savedMessage = strings.savedToStorageMsg,
+                    failedMessage = strings.saveFailedMsg,
+                )
+            },
+            onDeleteStory = { story -> viewModel.deleteStory(story.storyId) },
+            onReply = { peer -> onOpenChat(peer, false) },
+            onDismiss = { activeStoriesToView = null },
+        )
+    }
+
     renameTarget?.let { target ->
         RenameContactDialog(
             contact = target,
@@ -417,6 +537,180 @@ fun HomeScreen(
             },
         )
     }
+}
+
+@Composable
+private fun GroupRowCard(
+    group: GroupEntity,
+    onClick: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+    val hasUnread = group.unreadCount > 0
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("group_card_${group.groupId}"),
+        shape = RoundedCornerShape(22.dp),
+        border = if (hasUnread) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasUnread) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (group.isChannel) Icons.Rounded.Campaign else Icons.Rounded.Group,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = group.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = if (group.isChannel) strings.channelBadge else strings.groupBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (hasUnread) {
+                        Surface(color = MaterialTheme.colorScheme.primary, shape = CircleShape) {
+                            Text(
+                                text = FormatUtils.localizeDigits(group.unreadCount.toString(), language),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = group.lastMessagePreview.ifBlank {
+                        FormatUtils.localizeDigits(strings.membersCount(group.memberCodes.size), language)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateGroupDialog(
+    contacts: List<ContactEntity>,
+    onDismiss: () -> Unit,
+    onCreate: (name: String, desc: String, isChannel: Boolean, memberCodes: List<String>) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var isChannel by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<String>() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.createGroupOrChannel) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !isChannel,
+                        onClick = { isChannel = false },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    ) { Text(strings.typeGroup) }
+                    SegmentedButton(
+                        selected = isChannel,
+                        onClick = { isChannel = true },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    ) { Text(strings.typeChannel) }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(strings.groupNameLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("create_group_name_input"),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(strings.groupDescLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (contacts.isNotEmpty()) {
+                    Text(strings.selectMembers, style = MaterialTheme.typography.labelLarge)
+                    Column(modifier = Modifier.height(140.dp)) {
+                        LazyColumn {
+                            items(contacts, key = { it.code }) { c ->
+                                val checked = c.code in selected
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { if (checked) selected.remove(c.code) else selected.add(c.code) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { if (it) selected.add(c.code) else selected.remove(c.code) },
+                                    )
+                                    Text(c.displayName, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onCreate(name, description, isChannel, selected.toList()) },
+                enabled = name.isNotBlank(),
+            ) { Text(strings.createAction) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        },
+    )
 }
 
 @Composable
@@ -972,7 +1266,7 @@ private fun RenameContactDialog(
 
 private fun copyCodeToClipboard(context: Context, code: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("xCall ID", code))
+    cm.setPrimaryClip(ClipData.newPlainText("xMessenger ID", code))
 }
 
 private fun shareCode(context: Context, text: String, chooserTitle: String) {
