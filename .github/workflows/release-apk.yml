@@ -87,8 +87,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "build-tools;35.0.0" || true
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager "platform-tools" "build-tools;36.0.0" || sdkmanager "platform-tools" "build-tools;35.0.0" || true
           sdkmanager "platforms;android-37" || sdkmanager "platforms;android-36" || true
 
       - name: Set up Gradle (caching disabled to avoid storage usage)
