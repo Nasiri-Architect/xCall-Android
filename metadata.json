@@ -1,6 +1,6 @@
 {
-  "name": "هم‌آوا",
-  "description": "پیام‌رسان و تماس صوتی خصوصی با رمزنگاری سرتاسری libsodium و اتصال مستقیم به سرور رله اختصاصی",
+  "name": "xCall",
+  "description": "Private, minimal end-to-end encrypted voice calls and messaging for family and friends.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

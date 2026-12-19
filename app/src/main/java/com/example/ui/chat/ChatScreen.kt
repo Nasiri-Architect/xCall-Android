@@ -87,6 +87,8 @@ import coil.compose.AsyncImage
 import com.example.core.audio.VoicePlaybackState
 import com.example.core.data.db.MessageEntity
 import com.example.core.util.FormatUtils
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOnline
 import java.io.File
@@ -103,6 +105,8 @@ fun ChatScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recorderState by viewModel.recorderState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -166,6 +170,7 @@ fun ChatScreen(
     val peerSubtitle = FormatUtils.formatLastSeen(
         online = state.peerContact?.isOnline == true,
         lastSeenMs = state.peerContact?.lastSeen ?: 0L,
+        language = language,
     )
 
     Scaffold(
@@ -174,7 +179,7 @@ fun ChatScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 title = {
@@ -192,7 +197,7 @@ fun ChatScreen(
                         onClick = { onInitiateCall(peerCode) },
                         modifier = Modifier.testTag("chat_call_button"),
                     ) {
-                        Icon(Icons.Rounded.Call, contentDescription = "تماس صوتی", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.Call, contentDescription = strings.voiceCall, tint = MaterialTheme.colorScheme.primary)
                     }
                 },
             )
@@ -247,20 +252,20 @@ fun ChatScreen(
                             },
                             modifier = Modifier.testTag("pick_image_button"),
                         ) {
-                            Icon(Icons.Rounded.Image, contentDescription = "ارسال تصویر", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.Image, contentDescription = strings.sendPhoto, tint = MaterialTheme.colorScheme.primary)
                         }
 
                         IconButton(
                             onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
                             modifier = Modifier.testTag("pick_file_button"),
                         ) {
-                            Icon(Icons.Rounded.AttachFile, contentDescription = "ارسال فایل", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.AttachFile, contentDescription = strings.sendFile, tint = MaterialTheme.colorScheme.primary)
                         }
 
                         OutlinedTextField(
                             value = state.inputText,
                             onValueChange = viewModel::onInputChanged,
-                            placeholder = { Text("پیام رمزنگاری‌شده...") },
+                            placeholder = { Text(strings.messagePlaceholder) },
                             shape = RoundedCornerShape(24.dp),
                             maxLines = 4,
                             modifier = Modifier
@@ -278,7 +283,7 @@ fun ChatScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "ارسال",
+                                    contentDescription = strings.send,
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                 )
                             }
@@ -302,7 +307,7 @@ fun ChatScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.Mic,
-                                    contentDescription = "ضبط پیام صوتی",
+                                    contentDescription = strings.recordVoice,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }
@@ -331,7 +336,7 @@ fun ChatScreen(
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "تمام پیام‌ها، فایل‌ها و صداها قبل از خروج از گوشی با libsodium رمزنگاری می‌شوند.",
+                            text = strings.chatEmptyPrivacy,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -365,22 +370,18 @@ fun ChatScreen(
     if (showMicRationale) {
         AlertDialog(
             onDismissRequest = { showMicRationale = false },
-            title = { Text("دسترسی به میکروفون") },
-            text = {
-                Text(
-                    "برای ضبط و ارسال پیام صوتی باکیفیت OGG/OPUS، هم‌آوا به دسترسی میکروفون نیاز دارد. صدای شما پیش از ارسال رمزنگاری سرتاسری می‌شود.",
-                )
-            },
+            title = { Text(strings.micPermissionTitle) },
+            text = { Text(strings.micPermissionBody) },
             confirmButton = {
                 Button(
                     onClick = {
                         showMicRationale = false
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                ) { Text("اجازه دادن") }
+                ) { Text(strings.allow) }
             },
             dismissButton = {
-                TextButton(onClick = { showMicRationale = false }) { Text("انصراف") }
+                TextButton(onClick = { showMicRationale = false }) { Text(strings.cancel) }
             },
         )
     }
@@ -396,8 +397,10 @@ private fun ChatMessageBubble(
     onSeekVoice: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val isOutgoing = message.direction == MessageEntity.DIR_OUTGOING
-    val align = if (isOutgoing) Alignment.Start else Alignment.End
+    val align = if (isOutgoing) Alignment.End else Alignment.Start
     val containerColor = if (isOutgoing) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -450,17 +453,17 @@ private fun ChatMessageBubble(
                                     )
                                     message.localFilePath == null -> Icon(
                                         Icons.Rounded.Download,
-                                        contentDescription = "دانلود صدا",
+                                        contentDescription = strings.download,
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                     )
                                     isPlaying -> Icon(
                                         Icons.Rounded.Pause,
-                                        contentDescription = "توقف",
+                                        contentDescription = strings.pause,
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                     )
                                     else -> Icon(
                                         Icons.Rounded.PlayArrow,
-                                        contentDescription = "پخش",
+                                        contentDescription = strings.play,
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                     )
                                 }
@@ -480,7 +483,7 @@ private fun ChatMessageBubble(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = FormatUtils.formatDurationMs(if (isActive && pos > 0L) pos else dur),
+                                        text = FormatUtils.formatDurationMs(if (isActive && pos > 0L) pos else dur, language),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = contentColor.copy(alpha = 0.8f),
                                     )
@@ -504,7 +507,7 @@ private fun ChatMessageBubble(
                         if (isImage && localFile != null) {
                             AsyncImage(
                                 model = localFile,
-                                contentDescription = message.fileName ?: "تصویر",
+                                contentDescription = message.fileName ?: strings.photoLabel,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -527,7 +530,7 @@ private fun ChatMessageBubble(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = message.fileName ?: "فایل پیوست",
+                                        text = message.fileName ?: strings.attachmentLabel,
                                         style = MaterialTheme.typography.titleSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -542,7 +545,7 @@ private fun ChatMessageBubble(
                                     if (isDownloading) {
                                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                     } else {
-                                        Icon(Icons.Rounded.Download, contentDescription = "دانلود فایل")
+                                        Icon(Icons.Rounded.Download, contentDescription = strings.download)
                                     }
                                 }
                             }
@@ -555,7 +558,7 @@ private fun ChatMessageBubble(
 
                     else -> {
                         val display = when (message.status) {
-                            MessageEntity.STATUS_FAILED -> message.text ?: "خطا در رمزگشایی یا ارسال (${message.errorCode.orEmpty()})"
+                            MessageEntity.STATUS_FAILED -> message.text ?: strings.messageErrorFallback
                             else -> message.text.orEmpty()
                         }
                         Text(text = display, style = MaterialTheme.typography.bodyLarge, color = contentColor)
@@ -570,7 +573,7 @@ private fun ChatMessageBubble(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = FormatUtils.formatTimeShort(message.timestamp),
+                        text = FormatUtils.formatTimeShort(message.timestamp, language),
                         style = MaterialTheme.typography.labelMedium,
                         color = contentColor.copy(alpha = 0.65f),
                     )
@@ -598,6 +601,8 @@ private fun RecordingControlBar(
     onCancel: () -> Unit,
     onStopAndPreview: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     Surface(
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
         shape = RoundedCornerShape(24.dp),
@@ -610,7 +615,7 @@ private fun RecordingControlBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onCancel) {
-                Icon(Icons.Rounded.Delete, contentDescription = "لغو ضبط", tint = CallDanger)
+                Icon(Icons.Rounded.Delete, contentDescription = strings.cancel, tint = CallDanger)
             }
             Icon(
                 Icons.Rounded.GraphicEq,
@@ -620,14 +625,14 @@ private fun RecordingControlBar(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "در حال ضبط ${FormatUtils.formatDurationMs(durationMs)}",
+                text = strings.recordingLabel(FormatUtils.formatDurationMs(durationMs, language)),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.weight(1f),
             )
             if (!isLocked) {
                 IconButton(onClick = onLock) {
-                    Icon(Icons.Rounded.Lock, contentDescription = "قفل ضبط")
+                    Icon(Icons.Rounded.Lock, contentDescription = strings.lockRecording)
                 }
             }
             IconButton(
@@ -636,7 +641,7 @@ private fun RecordingControlBar(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
             ) {
-                Icon(Icons.Rounded.Stop, contentDescription = "توقف و پیش‌نمایش", tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(Icons.Rounded.Stop, contentDescription = strings.stopAndPreview, tint = MaterialTheme.colorScheme.onPrimary)
             }
         }
     }
@@ -652,6 +657,8 @@ private fun VoiceDraftPreviewBar(
     onDiscard: () -> Unit,
     onSend: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(24.dp),
@@ -664,17 +671,17 @@ private fun VoiceDraftPreviewBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onDiscard) {
-                Icon(Icons.Rounded.Close, contentDescription = "حذف پیش‌نمایش", tint = CallDanger)
+                Icon(Icons.Rounded.Close, contentDescription = strings.discardPreview, tint = CallDanger)
             }
             IconButton(onClick = onTogglePlay) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "توقف" else "پخش پیش‌نمایش",
+                    contentDescription = if (isPlaying) strings.pause else strings.play,
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
-                text = "پیش‌نمایش صدا • ${FormatUtils.formatDurationMs(if (isPlaying) positionMs else durationMs)}",
+                text = strings.voicePreviewLabel(FormatUtils.formatDurationMs(if (isPlaying) positionMs else durationMs, language)),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
@@ -694,7 +701,7 @@ private fun VoiceDraftPreviewBar(
                 } else {
                     Icon(
                         Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "ارسال پیام صوتی",
+                        contentDescription = strings.sendVoiceMessage,
                         tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }

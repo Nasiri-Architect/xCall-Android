@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import com.example.core.data.prefs.AppLanguage
 
 data class OemBatteryGuide(
     val title: String,
@@ -32,26 +33,52 @@ object BatteryOptimizationHelper {
 
     fun detectedManufacturerLabel(): String = Build.MANUFACTURER.orEmpty().lowercase()
 
-    fun getGuides(): List<OemBatteryGuide> = listOf(
-        OemBatteryGuide(
-            title = "سامسونگ (Samsung / One UI)",
-            steps = "تنظیمات ← برنامه‌ها ← هم‌آوا ← باتری ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید. همچنین در بخش Device Care، هم‌آوا را از لیست Sleeping Apps خارج کنید.",
-        ),
-        OemBatteryGuide(
-            title = "شیائومی / ردمی / پوکو (MIUI / HyperOS)",
-            steps = "تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← هم‌آوا ← «شروع خودکار» (Autostart) را فعال کنید و در بخش «صرفه‌جویی باتری» گزینه «بدون محدودیت» (No restrictions) را انتخاب نمایید.",
-        ),
-        OemBatteryGuide(
-            title = "هواوی / آنر (EMUI / MagicOS)",
-            steps = "تنظیمات ← باتری ← راه‌اندازی برنامه (App Launch) ← هم‌آوا را پیدا کنید، «مدیریت خودکار» را خاموش کرده و هر سه گزینه شروع خودکار، شروع ثانویه و اجرا در پس‌زمینه را روشن کنید.",
-        ),
-        OemBatteryGuide(
-            title = "وان‌پلاس / اوپو / ریلمی (ColorOS / OxygenOS)",
-            steps = "تنظیمات ← برنامه‌ها ← هم‌آوا ← مصرف باتری ← «اجازه فعالیت در پس‌زمینه» و «اجازه راه‌اندازی خودکار» را فعال کنید.",
-        ),
-        OemBatteryGuide(
-            title = "سایر گوشی‌ها (اندروید خام / پیکسل)",
-            steps = "تنظیمات ← برنامه‌ها ← هم‌آوا ← باتری برنامه ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید تا اتصال WebSocket در پس‌زمینه قطع نشود.",
-        ),
-    )
+    fun getGuides(language: AppLanguage = AppLanguage.EN): List<OemBatteryGuide> =
+        if (language == AppLanguage.FA) {
+            listOf(
+                OemBatteryGuide(
+                    title = "سامسونگ (Samsung / One UI)",
+                    steps = "تنظیمات ← برنامه‌ها ← xCall ← باتری ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید و در بخش Device Care آن را از لیست Sleeping Apps خارج کنید.",
+                ),
+                OemBatteryGuide(
+                    title = "شیائومی / ردمی / پوکو (MIUI / HyperOS)",
+                    steps = "تنظیمات ← برنامه‌ها ← مدیریت برنامه‌ها ← xCall ← «شروع خودکار» (Autostart) را فعال کنید و صرفه‌جویی باتری را روی «بدون محدودیت» بگذارید.",
+                ),
+                OemBatteryGuide(
+                    title = "هواوی / آنر (EMUI / MagicOS)",
+                    steps = "تنظیمات ← باتری ← راه‌اندازی برنامه (App Launch) ← xCall ← مدیریت خودکار را خاموش کرده و تمام گزینه‌های پس‌زمینه را روشن کنید.",
+                ),
+                OemBatteryGuide(
+                    title = "وان‌پلاس / اوپو / ریلمی (ColorOS / OxygenOS)",
+                    steps = "تنظیمات ← برنامه‌ها ← xCall ← مصرف باتری ← «فعالیت در پس‌زمینه» و «راه‌اندازی خودکار» را فعال کنید.",
+                ),
+                OemBatteryGuide(
+                    title = "سایر گوشی‌ها (اندروید خام / پیکسل)",
+                    steps = "تنظیمات ← برنامه‌ها ← xCall ← باتری برنامه ← گزینه «نامحدود» (Unrestricted) را انتخاب کنید.",
+                ),
+            )
+        } else {
+            listOf(
+                OemBatteryGuide(
+                    title = "Samsung (One UI)",
+                    steps = "Settings → Apps → xCall → Battery → select Unrestricted. Also remove xCall from Sleeping Apps in Device Care.",
+                ),
+                OemBatteryGuide(
+                    title = "Xiaomi / Redmi / POCO (MIUI / HyperOS)",
+                    steps = "Settings → Apps → Manage apps → xCall → enable Autostart and set Battery saver to No restrictions.",
+                ),
+                OemBatteryGuide(
+                    title = "Huawei / Honor (EMUI / MagicOS)",
+                    steps = "Settings → Battery → App launch → xCall → turn off Manage automatically and enable all three background options.",
+                ),
+                OemBatteryGuide(
+                    title = "OnePlus / OPPO / Realme (ColorOS / OxygenOS)",
+                    steps = "Settings → Apps → xCall → Battery usage → enable Allow background activity and Allow auto-launch.",
+                ),
+                OemBatteryGuide(
+                    title = "Pixel / Stock Android",
+                    steps = "Settings → Apps → xCall → App battery usage → select Unrestricted.",
+                ),
+            )
+        }
 }

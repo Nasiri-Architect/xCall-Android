@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.hamava.vxkqrm"
     minSdk = 29
     targetSdk = 37
-    versionCode = 3
-    versionName = "0.3.0"
+    versionCode = 4
+    versionName = "0.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -44,14 +44,21 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
-      isMinifyEnabled = false
+      isCrunchPngs = true
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      val enableMinify = project.findProperty("enableMinify")?.toString()?.toBoolean() ?: false
+      isMinifyEnabled = enableMinify
+      isShrinkResources = enableMinify
+      if (enableMinify) {
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -74,8 +81,23 @@ android {
     }
   }
   packaging {
+    jniLibs {
+      useLegacyPackaging = true
+      excludes += setOf(
+        "lib/mips/**",
+        "lib/mips64/**",
+        "lib/armeabi/**",
+        "lib/riscv64/**",
+        "lib/loongarch64/**",
+      )
+    }
     resources {
-      excludes += "/META-INF/{AL2.0,LGPL2.1}"
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "/META-INF/DEPENDENCIES",
+        "/META-INF/LICENSE*",
+        "/META-INF/NOTICE*",
+      )
     }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }

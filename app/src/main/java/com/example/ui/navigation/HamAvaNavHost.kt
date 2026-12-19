@@ -30,9 +30,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -47,6 +44,7 @@ import androidx.navigation.navArgument
 import com.example.ui.chat.ChatScreen
 import com.example.ui.dialer.DialerScreen
 import com.example.ui.home.HomeScreen
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.onboarding.OnboardingScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.voicemail.VoicemailScreen
@@ -71,13 +69,6 @@ private data class MainTab(
     val testTag: String,
 )
 
-private val mainTabs = listOf(
-    MainTab(HamAvaRoutes.HOME, "خانه", Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-    MainTab(HamAvaRoutes.DIALER, "شماره‌گیر", Icons.Rounded.Dialpad, Icons.Outlined.Dialpad, "nav_dialer"),
-    MainTab(HamAvaRoutes.VOICEMAIL, "صوتی", Icons.Rounded.Voicemail, Icons.Outlined.Voicemail, "nav_voicemail"),
-    MainTab(HamAvaRoutes.SETTINGS, "تنظیمات", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),
-)
-
 @Composable
 fun HamAvaApp(
     isRegistered: Boolean,
@@ -90,9 +81,18 @@ fun HamAvaApp(
     pendingStageFourCallPeer: String?,
     onDismissStageFourCallNotice: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    val mainTabs = listOf(
+        MainTab(HamAvaRoutes.HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+        MainTab(HamAvaRoutes.DIALER, strings.navDialer, Icons.Rounded.Dialpad, Icons.Outlined.Dialpad, "nav_dialer"),
+        MainTab(HamAvaRoutes.VOICEMAIL, strings.navVoicemail, Icons.Rounded.Voicemail, Icons.Outlined.Voicemail, "nav_voicemail"),
+        MainTab(HamAvaRoutes.SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings"),
+    )
+
     val showChrome = currentRoute in mainTabs.map { it.route }
 
     LaunchedEffect(isRegistered, pendingChatPeer, openVoicemailRequest) {
@@ -263,10 +263,8 @@ fun HamAvaApp(
     pendingStageFourCallPeer?.let { targetPeer ->
         AlertDialog(
             onDismissRequest = onDismissStageFourCallNotice,
-            title = { Text("تماس صوتی با $targetPeer") },
-            text = {
-                Text("موتور تماس صوتی WebRTC و صفحه تمام‌صفحه Telecom API در مرحله ۴ متصل می‌شوند. در حال حاضر می‌توانید پیام متنی یا پیام صوتی رمزنگاری‌شده ارسال کنید.")
-            },
+            title = { Text(strings.callDialogTitle(targetPeer)) },
+            text = { Text(strings.callDialogBody) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -274,12 +272,12 @@ fun HamAvaApp(
                         navController.navigate(HamAvaRoutes.chatRoute(targetPeer, true))
                     },
                 ) {
-                    Text("ارسال پیام صوتی")
+                    Text(strings.sendVoiceMessage)
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissStageFourCallNotice) {
-                    Text("بستن")
+                    Text(strings.close)
                 }
             },
         )

@@ -49,6 +49,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.model.UserCode
 import com.example.core.util.FormatUtils
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.StatusOffline
 import com.example.ui.theme.StatusOnline
 
@@ -58,6 +60,8 @@ fun DialerScreen(
     onOpenChat: (String) -> Unit,
     viewModel: DialerViewModel = hiltViewModel(),
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val enteredCode by viewModel.enteredCode.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val isValid = UserCode.isValid(enteredCode)
@@ -69,12 +73,12 @@ fun DialerScreen(
             .testTag("dialer_screen"),
     ) {
         Text(
-            text = "شماره‌گیر صوتی",
+            text = strings.dialerTitle,
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "کد ۵ حرفی مخاطب را وارد کنید یا از لیست زیر انتخاب نمایید.",
+            text = strings.dialerSubtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -84,7 +88,7 @@ fun DialerScreen(
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
             ),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -112,7 +116,7 @@ fun DialerScreen(
                         trailingIcon = {
                             if (enteredCode.isNotEmpty()) {
                                 IconButton(onClick = viewModel::clear) {
-                                    Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "پاک کردن")
+                                    Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = strings.clear)
                                 }
                             }
                         },
@@ -126,7 +130,7 @@ fun DialerScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "الفبای مجاز: بدون حروف مبهم O, I, L و اعداد 0, 1",
+                    text = strings.dialerHint,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,7 +155,7 @@ fun DialerScreen(
                     ) {
                         Icon(Icons.Rounded.Call, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("تماس صوتی")
+                        Text(strings.voiceCall)
                     }
 
                     Button(
@@ -166,7 +170,7 @@ fun DialerScreen(
                             .height(52.dp)
                             .testTag("dialer_chat_button"),
                     ) {
-                        Icon(Icons.Rounded.Chat, contentDescription = "پیام")
+                        Icon(Icons.Rounded.Chat, contentDescription = strings.message)
                     }
                 }
             }
@@ -175,7 +179,7 @@ fun DialerScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            text = "انتخاب سریع از مخاطبین",
+            text = strings.quickContacts,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -213,13 +217,17 @@ fun DialerScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(contact.displayName, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = FormatUtils.formatLastSeen(contact.isOnline, contact.lastSeen),
+                                text = FormatUtils.formatLastSeen(contact.isOnline, contact.lastSeen, language),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(onClick = { onInitiateCall(contact.code) }) {
-                            Icon(Icons.Rounded.Call, contentDescription = "تماس با ${contact.displayName}", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Rounded.Call,
+                                contentDescription = strings.callContactDesc(contact.displayName),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 }

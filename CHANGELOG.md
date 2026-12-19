@@ -1,6 +1,23 @@
 # Changelog
 
-All notable changes to **HamAva (هم‌آوا)** are documented in this file.
+All notable changes to **xCall** are documented in this file.
+
+## [0.4.0] - 2026-12-18
+- **Previous version:** `0.3.0`
+- **Category:** MINOR (Branding, Bilingual UI, Customization & APK Optimization)
+
+### Added
+- Renamed app everywhere visible (Android launcher, metadata, Gradle project name, notifications, UI copy, GitHub Release artifacts) from **HamAva (هم‌آوا)** to **xCall**.
+- Bilingual UI support with **English as default** and **Persian** (automatic LTR/RTL switching, `SansSerif` / `Vazirmatn` typography, localized digits and timestamps).
+- Theme customization: **Dark theme default**, Light & System modes, and **6 selectable accent colors** (`Teal`, `Blue`, `Emerald`, `Violet`, `Coral`, `Amber`).
+- Minimal welcome screen: removed server URL field, connection health check, `libsodium`, and technical jargon; moved server configuration and connection check into **Settings**.
+- APK size optimizations: enabled R8 code shrinking and resource shrinking (`release` always on, opt-in `-PenableMinify=true` for CI debug fallback), enabled compressed native libraries (`useLegacyPackaging = true`), excluded unused legacy ABIs (`mips`, `mips64`, `armeabi`, `riscv64`, `loongarch64`), and updated CI output naming to `xCall-<version>-Android-<arch>.apk`.
+
+### Changed
+- Simplified user-facing copy across Onboarding, Chat, and Settings to focus on privacy reassurance without exposing internal cryptography/protocol names.
+
+### Known Limitations
+- Live WebRTC calling engine, Telecom `ConnectionService`, and lock-screen incoming call UI remain planned for Stage 4.
 
 ## [0.3.0] - 2026-12-18
 - **Previous version:** `0.2.0`

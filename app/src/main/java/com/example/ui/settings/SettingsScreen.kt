@@ -8,8 +8,16 @@ import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,13 +28,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
@@ -36,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +61,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +71,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -64,32 +82,48 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.data.prefs.AccentColorOption
+import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.service.RelayConnectionService
 import com.example.core.util.BatteryOptimizationHelper
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOnline
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val serverBaseUrl by viewModel.serverBaseUrl.collectAsStateWithLifecycle()
     val certPin by viewModel.optionalCertPin.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val healthState by viewModel.healthState.collectAsStateWithLifecycle()
     val exportedBackup by viewModel.exportedBackupJson.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var pinDraft by remember(certPin) { mutableStateOf(certPin.orEmpty()) }
+    var showAdvancedPin by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showBatteryGuides by remember { mutableStateOf(false) }
 
     var isBatteryIgnored by remember {
         mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    val isDarkEffective = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
     }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -109,10 +143,20 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(statusMessage) {
-        statusMessage?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearStatusMessage()
+    LaunchedEffect(notice) {
+        notice?.let { n ->
+            val msg = when (n) {
+                SettingsNotice.ServerSaved -> strings.serverSavedMsg
+                SettingsNotice.ServerInvalid -> strings.serverInvalidMsg
+                SettingsNotice.PinDisabled -> strings.pinDisabledMsg
+                SettingsNotice.PinSaved -> strings.pinSavedMsg
+                SettingsNotice.PinInvalid -> strings.pinInvalidMsg
+                SettingsNotice.BackupCreated -> strings.backupCreatedMsg
+                is SettingsNotice.BackupRestored -> strings.backupRestoredMsg(n.code)
+                is SettingsNotice.ErrorCode -> strings.formatError(n.code)
+            }
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearNotice()
         }
     }
 
@@ -129,58 +173,117 @@ fun SettingsScreen(
         ) {
             item {
                 Text(
-                    text = "تنظیمات و امنیت",
+                    text = strings.settingsTitle,
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
             }
 
+            // Language
             item {
-                SettingsSectionCard(icon = Icons.Rounded.Dns, title = "سرور رله و اتصال") {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = serverDraft,
-                            onValueChange = { serverDraft = it },
-                            label = { Text("Server URL (HTTPS)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = pinDraft,
-                            onValueChange = { pinDraft = it },
-                            label = { Text("Optional SPKI Pin (sha256/...)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
+                SettingsSectionCard(icon = Icons.Rounded.Language, title = strings.languageSection) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (viewModel.saveServerUrl(serverDraft)) {
-                                    RelayConnectionService.reconnect(context)
-                                }
-                            },
-                        ) {
-                            Text("ذخیره و اتصال مجدد")
-                        }
-                        OutlinedButton(onClick = { viewModel.saveOptionalCertPin(pinDraft) }) {
-                            Text("ذخیره Pin")
+                        AppLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = settings.language == lang,
+                                onClick = { viewModel.setLanguage(lang) },
+                                label = { Text(lang.nativeLabel) },
+                                modifier = Modifier.testTag("settings_lang_${lang.code}"),
+                            )
                         }
                     }
                 }
             }
 
+            // Appearance: Theme + Accent Color
             item {
-                SettingsSectionCard(icon = Icons.Rounded.Notifications, title = "اعلان‌ها و دانلود") {
+                SettingsSectionCard(icon = Icons.Rounded.Palette, title = strings.appearanceSection) {
+                    Text(
+                        text = strings.themeModeLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                label = { Text(strings.themeLabel(mode)) },
+                                modifier = Modifier.testTag("theme_${mode.name.lowercase()}"),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = strings.accentColorLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        AccentColorOption.entries.forEach { accent ->
+                            val swatchColor = Color(
+                                if (isDarkEffective) accent.primaryDark else accent.primaryLight,
+                            )
+                            val selected = settings.accentColor == accent
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.setAccentColor(accent) }
+                                    .testTag("accent_${accent.name.lowercase()}"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(if (selected) 36.dp else 30.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(
+                                                    width = 2.5.dp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    shape = CircleShape,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = strings.accentLabel(accent),
+                                            tint = Color(
+                                                if (isDarkEffective) accent.onPrimaryDark else accent.onPrimaryLight,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Notifications & Media
+            item {
+                SettingsSectionCard(icon = Icons.Rounded.Notifications, title = strings.notificationsSection) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("دریافت اعلان پیام‌ها و تماس‌های بی‌پاسخ", modifier = Modifier.weight(1f))
+                        Text(strings.notificationsToggle, modifier = Modifier.weight(1f))
                         Switch(
                             checked = settings.notificationsEnabled,
                             onCheckedChange = { enable ->
@@ -197,7 +300,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("دانلود خودکار پیام‌های صوتی دریافتی", modifier = Modifier.weight(1f))
+                        Text(strings.autoDownloadVoiceToggle, modifier = Modifier.weight(1f))
                         Switch(
                             checked = settings.autoDownloadVoice,
                             onCheckedChange = viewModel::setAutoDownloadVoice,
@@ -206,42 +309,32 @@ fun SettingsScreen(
                 }
             }
 
+            // Call Audio Quality
             item {
-                SettingsSectionCard(icon = Icons.Rounded.GraphicEq, title = "کیفیت صدای تماس (Opus)") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsSectionCard(icon = Icons.Rounded.GraphicEq, title = strings.audioQualitySection) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         AudioQualityPreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = settings.audioQuality == preset,
                                 onClick = { viewModel.setAudioQuality(preset) },
-                                label = { Text(preset.labelFa) },
-                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(strings.audioQualityLabel(preset)) },
                             )
                         }
                     }
                 }
             }
 
+            // Background Reliability
             item {
-                SettingsSectionCard(icon = Icons.Rounded.Palette, title = "ظاهر برنامه") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { viewModel.setThemeMode(mode) },
-                                label = { Text(mode.labelFa) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                SettingsSectionCard(icon = Icons.Rounded.BatterySaver, title = "پایداری پس‌زمینه و باتری") {
+                SettingsSectionCard(icon = Icons.Rounded.BatterySaver, title = strings.batterySection) {
                     Text(
                         text = if (isBatteryIgnored) {
-                            "وضعیت: هم‌آوا از بهینه‌سازی باتری معاف است."
+                            strings.batteryExemptStatus
                         } else {
-                            "برای دریافت فوری تماس‌ها و پیام‌ها بدون FCM، معافیت بهینه‌سازی باتری را فعال کنید."
+                            strings.batteryRequestHint
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (isBatteryIgnored) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -260,19 +353,20 @@ fun SettingsScreen(
                                 isBatteryIgnored = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
                             },
                         ) {
-                            Text("درخواست معافیت باتری")
+                            Text(strings.requestBatteryExemption)
                         }
                         OutlinedButton(onClick = { showBatteryGuides = true }) {
-                            Text("راهنمای سازنده‌ها")
+                            Text(strings.manufacturerGuides)
                         }
                     }
                 }
             }
 
+            // Encrypted Backup
             item {
-                SettingsSectionCard(icon = Icons.Rounded.Key, title = "پشتیبان‌گیری رمزشده کلیدها و توکن") {
+                SettingsSectionCard(icon = Icons.Rounded.Key, title = strings.backupSection) {
                     Text(
-                        text = "کلیدهای خصوصی Ed25519/X25519 و auth_token شما با Argon2id و XChaCha20-Poly1305 رمزنگاری می‌شوند.",
+                        text = strings.backupDescription,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -281,21 +375,119 @@ fun SettingsScreen(
                         Button(onClick = { showExportDialog = true }) {
                             Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("تهیه بکاپ")
+                            Text(strings.createBackup)
                         }
                         OutlinedButton(onClick = { showRestoreDialog = true }) {
                             Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("بازیابی")
+                            Text(strings.restoreBackup)
                         }
                     }
                 }
             }
 
+            // Server & Connection (moved here from initial Onboarding screen)
             item {
-                SettingsSectionCard(icon = Icons.Rounded.Security, title = "درباره امنیت و رمزنگاری") {
+                SettingsSectionCard(icon = Icons.Rounded.Dns, title = strings.serverSection) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = serverDraft,
+                            onValueChange = { serverDraft = it },
+                            label = { Text(strings.serverUrlLabel) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_server_url_input"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                if (viewModel.saveServerUrl(serverDraft)) {
+                                    RelayConnectionService.reconnect(context)
+                                }
+                            },
+                        ) {
+                            Text(strings.saveAndReconnect)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.checkServerHealth(serverDraft) },
+                            enabled = !healthState.isChecking,
+                            modifier = Modifier.testTag("settings_check_health_button"),
+                        ) {
+                            if (healthState.isChecking) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.checkingConnection)
+                            } else {
+                                Text(strings.checkConnection)
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = healthState.isOk != null) {
+                        val isOk = healthState.isOk == true
+                        val statusText = when {
+                            isOk -> strings.serverOnline(healthState.serverStatus ?: "ok")
+                            healthState.errorCode == "network_error" -> strings.serverUnreachable
+                            else -> strings.formatError(healthState.errorCode.orEmpty())
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (isOk) StatusOnline else CallDanger,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isOk) StatusOnline else CallDanger,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(onClick = { showAdvancedPin = !showAdvancedPin }) {
+                        Text(strings.advancedPinToggle)
+                    }
+                    AnimatedVisibility(visible = showAdvancedPin) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = pinDraft,
+                                    onValueChange = { pinDraft = it },
+                                    label = { Text(strings.optionalPinLabel) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            OutlinedButton(onClick = { viewModel.saveOptionalCertPin(pinDraft) }) {
+                                Text(strings.savePin)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // About
+            item {
+                SettingsSectionCard(icon = Icons.Rounded.Security, title = strings.aboutSection) {
                     Text(
-                        text = "نسخه برنامه: 0.3.0 • سرور مرجع: RelayServer v1.1.0 • کلیدهای خصوصی در Android Keystore (AES-256-GCM) محافظت می‌شوند و نام مخاطبین فقط به‌صورت محلی ذخیره می‌گردد.",
+                        text = strings.aboutBody,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -308,14 +500,14 @@ fun SettingsScreen(
         var password by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("تهیه بکاپ رمزشده") },
+            title = { Text(strings.createBackupTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("یک رمز عبور قوی (حداقل ۸ کاراکتر) انتخاب کنید. بدون این رمز، بازیابی بکاپ ممکن نیست.")
+                    Text(strings.createBackupHint)
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("رمز عبور بکاپ") },
+                        label = { Text(strings.backupPasswordLabel) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
@@ -329,10 +521,10 @@ fun SettingsScreen(
                         showExportDialog = false
                     },
                     enabled = password.length >= 8,
-                ) { Text("ایجاد بکاپ") }
+                ) { Text(strings.createBackup) }
             },
             dismissButton = {
-                TextButton(onClick = { showExportDialog = false }) { Text("انصراف") }
+                TextButton(onClick = { showExportDialog = false }) { Text(strings.cancel) }
             },
         )
     }
@@ -340,29 +532,29 @@ fun SettingsScreen(
     exportedBackup?.let { json ->
         AlertDialog(
             onDismissRequest = viewModel::clearExportedBackup,
-            title = { Text("بکاپ آماده است") },
+            title = { Text(strings.backupReadyTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("بکاپ رمزشده را در فایل ذخیره کنید یا کپی نمایید و در جای امن نگه دارید.")
+                    Text(strings.backupReadyBody)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { saveBackupLauncher.launch("hamava_backup.json") }) {
-                            Text("ذخیره فایل")
+                        Button(onClick = { saveBackupLauncher.launch("xcall_backup.json") }) {
+                            Text(strings.saveFile)
                         }
                         OutlinedButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("HamAva Backup", json))
+                                cm.setPrimaryClip(ClipData.newPlainText("xCall Backup", json))
                             },
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("کپی")
+                            Text(strings.copy)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = viewModel::clearExportedBackup) { Text("بستن") }
+                TextButton(onClick = viewModel::clearExportedBackup) { Text(strings.close) }
             },
         )
     }
@@ -379,18 +571,18 @@ fun SettingsScreen(
         }
         AlertDialog(
             onDismissRequest = { showRestoreDialog = false },
-            title = { Text("بازیابی بکاپ رمزشده") },
+            title = { Text(strings.restoreDialogTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("انتخاب فایل بکاپ") }
+                    ) { Text(strings.chooseBackupFile) }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
                             value = jsonText,
                             onValueChange = { jsonText = it },
-                            label = { Text("JSON بکاپ") },
+                            label = { Text(strings.backupContentLabel) },
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -398,7 +590,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("رمز عبور بکاپ") },
+                        label = { Text(strings.backupPasswordLabel) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
@@ -413,25 +605,26 @@ fun SettingsScreen(
                         showRestoreDialog = false
                     },
                     enabled = jsonText.isNotBlank() && password.isNotBlank(),
-                ) { Text("بازیابی") }
+                ) { Text(strings.restoreAction) }
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) { Text("انصراف") }
+                TextButton(onClick = { showRestoreDialog = false }) { Text(strings.cancel) }
             },
         )
     }
 
     if (showBatteryGuides) {
+        val guides = BatteryOptimizationHelper.getGuides(language)
         AlertDialog(
             onDismissRequest = { showBatteryGuides = false },
-            title = { Text("راهنمای باتری بر اساس سازنده گوشی") },
+            title = { Text(strings.batteryGuidesTitle) },
             text = {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.height(340.dp),
                 ) {
-                    items(BatteryOptimizationHelper.getGuides().size) { index ->
-                        val guide = BatteryOptimizationHelper.getGuides()[index]
+                    items(guides.size) { index ->
+                        val guide = guides[index]
                         Column {
                             Text(guide.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             Text(guide.steps, style = MaterialTheme.typography.bodyMedium)
@@ -440,7 +633,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showBatteryGuides = false }) { Text("متوجه شدم") }
+                TextButton(onClick = { showBatteryGuides = false }) { Text(strings.gotIt) }
             },
         )
     }
@@ -448,7 +641,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsSectionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     content: @Composable () -> Unit,
 ) {

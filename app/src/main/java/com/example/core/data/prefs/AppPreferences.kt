@@ -16,24 +16,103 @@ import javax.inject.Singleton
 
 private val Context.hamAvaDataStore: DataStore<Preferences> by preferencesDataStore(name = "hamava_prefs")
 
-enum class AudioQualityPreset(val opusBitrateBps: Int, val labelFa: String) {
-    ECONOMY(16_000, "اقتصادی (۱۶ کیلوبیت)"),
-    STANDARD(24_000, "استاندارد (۲۴ کیلوبیت)"),
-    HIGH(36_000, "باکیفیت (۳۶ کیلوبیت)"),
-    ULTRA(48_000, "حداکثری (۴۸ کیلوبیت)"),
+enum class AudioQualityPreset(val opusBitrateBps: Int) {
+    ECONOMY(16_000),
+    STANDARD(24_000),
+    HIGH(36_000),
+    ULTRA(48_000),
 }
 
-enum class ThemeMode(val labelFa: String) {
-    SYSTEM("مطابق سیستم"),
-    LIGHT("روشن"),
-    DARK("تیره"),
+enum class ThemeMode {
+    DARK,
+    LIGHT,
+    SYSTEM,
+}
+
+enum class AppLanguage(val code: String, val nativeLabel: String) {
+    EN("en", "English"),
+    FA("fa", "فارسی"),
+}
+
+enum class AccentColorOption(
+    val primaryDark: Long,
+    val onPrimaryDark: Long,
+    val containerDark: Long,
+    val onContainerDark: Long,
+    val primaryLight: Long,
+    val onPrimaryLight: Long,
+    val containerLight: Long,
+    val onContainerLight: Long,
+) {
+    TEAL(
+        primaryDark = 0xFF4FD1C5,
+        onPrimaryDark = 0xFF042B28,
+        containerDark = 0xFF123F3D,
+        onContainerDark = 0xFFB8F2EA,
+        primaryLight = 0xFF0E7490,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFCFF3F7,
+        onContainerLight = 0xFF052E38,
+    ),
+    BLUE(
+        primaryDark = 0xFF60A5FA,
+        onPrimaryDark = 0xFF08244A,
+        containerDark = 0xFF17355E,
+        onContainerDark = 0xFFD4E6FF,
+        primaryLight = 0xFF2563EB,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFDBEAFE,
+        onContainerLight = 0xFF0F2D6B,
+    ),
+    EMERALD(
+        primaryDark = 0xFF34D399,
+        onPrimaryDark = 0xFF042C1F,
+        containerDark = 0xFF103E2E,
+        onContainerDark = 0xFFC1F6DF,
+        primaryLight = 0xFF059669,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFD1FAE5,
+        onContainerLight = 0xFF064E3B,
+    ),
+    VIOLET(
+        primaryDark = 0xFFA78BFA,
+        onPrimaryDark = 0xFF23114E,
+        containerDark = 0xFF34245E,
+        onContainerDark = 0xFFE6DCFF,
+        primaryLight = 0xFF7C3AED,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFEDE9FE,
+        onContainerLight = 0xFF3B1A7A,
+    ),
+    CORAL(
+        primaryDark = 0xFFFB7185,
+        onPrimaryDark = 0xFF470815,
+        containerDark = 0xFF541C28,
+        onContainerDark = 0xFFFFD8DE,
+        primaryLight = 0xFFE11D48,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFFFE4E6,
+        onContainerLight = 0xFF6B0B24,
+    ),
+    AMBER(
+        primaryDark = 0xFFFBBF24,
+        onPrimaryDark = 0xFF3B2400,
+        containerDark = 0xFF4D3408,
+        onContainerDark = 0xFFFFE8A3,
+        primaryLight = 0xFFD97706,
+        onPrimaryLight = 0xFFFFFFFF,
+        containerLight = 0xFFFEF3C7,
+        onContainerLight = 0xFF5C3100,
+    ),
 }
 
 data class AppSettings(
     val notificationsEnabled: Boolean = true,
     val autoDownloadVoice: Boolean = true,
     val audioQuality: AudioQualityPreset = AudioQualityPreset.STANDARD,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val accentColor: AccentColorOption = AccentColorOption.TEAL,
+    val language: AppLanguage = AppLanguage.EN,
     val batteryGuideSeen: Boolean = false,
 )
 
@@ -52,7 +131,13 @@ class AppPreferences @Inject constructor(
                 ?: AudioQualityPreset.STANDARD,
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
-                ?: ThemeMode.SYSTEM,
+                ?: ThemeMode.DARK,
+            accentColor = prefs[KEY_ACCENT_COLOR]
+                ?.let { name -> AccentColorOption.entries.firstOrNull { it.name == name } }
+                ?: AccentColorOption.TEAL,
+            language = prefs[KEY_LANGUAGE]
+                ?.let { name -> AppLanguage.entries.firstOrNull { it.name == name } }
+                ?: AppLanguage.EN,
             batteryGuideSeen = prefs[KEY_BATTERY_GUIDE_SEEN] ?: false,
         )
     }
@@ -73,6 +158,14 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
 
+    suspend fun setAccentColor(accent: AccentColorOption) {
+        dataStore.edit { it[KEY_ACCENT_COLOR] = accent.name }
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        dataStore.edit { it[KEY_LANGUAGE] = language.name }
+    }
+
     suspend fun setBatteryGuideSeen(seen: Boolean) {
         dataStore.edit { it[KEY_BATTERY_GUIDE_SEEN] = seen }
     }
@@ -82,6 +175,8 @@ class AppPreferences @Inject constructor(
         private val KEY_AUTO_DOWNLOAD_VOICE = booleanPreferencesKey("auto_download_voice")
         private val KEY_AUDIO_QUALITY = stringPreferencesKey("audio_quality")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_ACCENT_COLOR = stringPreferencesKey("accent_color")
+        private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_BATTERY_GUIDE_SEEN = booleanPreferencesKey("battery_guide_seen")
     }
 }

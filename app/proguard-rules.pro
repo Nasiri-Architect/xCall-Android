@@ -1,21 +1,44 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# app/proguard-rules.pro
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve Kotlin metadata for Moshi/Hilt/Compose reflection if used
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# JNA & Lazysodium native bindings
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { *; }
+-keepclassmembers class com.sun.jna.** {
+    native <methods>;
+}
+-keep class com.goterl.lazysodium.** { *; }
+-dontwarn java.awt.**
+-dontwarn java.beans.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# WebRTC JNI callbacks
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
+# App network, crypto backup, and database models
+-keep class com.example.core.model.** { *; }
+-keep class com.example.core.crypto.EncryptedBackupPayload { *; }
+-keep class com.example.core.crypto.CryptoResult { *; }
+-keep class com.example.core.data.db.** { *; }
+
+# Moshi generated adapters & reflection fallback
+-keep class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+-keepclassmembers class ** {
+    @com.squareup.moshi.FromJson <methods>;
+    @com.squareup.moshi.ToJson <methods>;
+}
+
+# Retrofit & OkHttp
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn retrofit2.**
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+
+# Keep Material Icons safe with R8
+-dontwarn androidx.compose.material.icons.**

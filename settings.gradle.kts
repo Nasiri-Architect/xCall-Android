@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "HamAva"
+rootProject.name = "xCall"
 
 include(":app")

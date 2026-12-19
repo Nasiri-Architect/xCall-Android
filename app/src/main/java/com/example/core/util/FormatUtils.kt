@@ -1,6 +1,7 @@
 // app/src/main/java/com/example/core/util/FormatUtils.kt
 package com.example.core.util
 
+import com.example.core.data.prefs.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -14,12 +15,15 @@ object FormatUtils {
         }
     }
 
-    fun formatDurationMs(durationMs: Long): String {
+    fun localizeDigits(input: String, language: AppLanguage): String =
+        if (language == AppLanguage.FA) toPersianDigits(input) else input
+
+    fun formatDurationMs(durationMs: Long, language: AppLanguage = AppLanguage.EN): String {
         val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
-        return formatDurationSeconds(totalSeconds)
+        return formatDurationSeconds(totalSeconds, language)
     }
 
-    fun formatDurationSeconds(totalSeconds: Long): String {
+    fun formatDurationSeconds(totalSeconds: Long, language: AppLanguage = AppLanguage.EN): String {
         val hours = totalSeconds / 3600L
         val minutes = (totalSeconds % 3600L) / 60L
         val seconds = totalSeconds % 60L
@@ -28,30 +32,52 @@ object FormatUtils {
         } else {
             String.format(Locale.US, "%02d:%02d", minutes, seconds)
         }
-        return toPersianDigits(raw)
+        return localizeDigits(raw, language)
     }
 
-    fun formatTimeShort(timestampMs: Long): String {
+    fun formatTimeShort(timestampMs: Long, language: AppLanguage = AppLanguage.EN): String {
         if (timestampMs <= 0L) return ""
         val sdf = SimpleDateFormat("HH:mm", Locale.US)
-        return toPersianDigits(sdf.format(Date(timestampMs)))
+        return localizeDigits(sdf.format(Date(timestampMs)), language)
     }
 
-    fun formatLastSeen(online: Boolean, lastSeenMs: Long): String {
-        if (online) return "آنلاین"
-        if (lastSeenMs <= 0L) return "آفلاین"
+    fun formatLastSeen(
+        online: Boolean,
+        lastSeenMs: Long,
+        language: AppLanguage = AppLanguage.EN,
+    ): String {
+        if (language == AppLanguage.FA) {
+            if (online) return "آنلاین"
+            if (lastSeenMs <= 0L) return "آفلاین"
+            val diffMs = (System.currentTimeMillis() - lastSeenMs).coerceAtLeast(0L)
+            val minutes = diffMs / 60_000L
+            val hours = diffMs / 3_600_000L
+            val days = diffMs / 86_400_000L
+            return when {
+                minutes < 1 -> "آخرین بازدید: چند لحظه پیش"
+                minutes < 60 -> "آخرین بازدید: ${toPersianDigits(minutes.toString())} دقیقه پیش"
+                hours < 24 -> "آخرین بازدید: ${toPersianDigits(hours.toString())} ساعت پیش"
+                days < 7 -> "آخرین بازدید: ${toPersianDigits(days.toString())} روز پیش"
+                else -> {
+                    val dateStr = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(lastSeenMs))
+                    "آخرین بازدید: ${toPersianDigits(dateStr)}"
+                }
+            }
+        }
+        if (online) return "Online"
+        if (lastSeenMs <= 0L) return "Offline"
         val diffMs = (System.currentTimeMillis() - lastSeenMs).coerceAtLeast(0L)
         val minutes = diffMs / 60_000L
         val hours = diffMs / 3_600_000L
         val days = diffMs / 86_400_000L
         return when {
-            minutes < 1 -> "آخرین بازدید: چند لحظه پیش"
-            minutes < 60 -> "آخرین بازدید: ${toPersianDigits(minutes.toString())} دقیقه پیش"
-            hours < 24 -> "آخرین بازدید: ${toPersianDigits(hours.toString())} ساعت پیش"
-            days < 7 -> "آخرین بازدید: ${toPersianDigits(days.toString())} روز پیش"
+            minutes < 1 -> "Last seen just now"
+            minutes < 60 -> "Last seen ${minutes}m ago"
+            hours < 24 -> "Last seen ${hours}h ago"
+            days < 7 -> "Last seen ${days}d ago"
             else -> {
                 val dateStr = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(lastSeenMs))
-                "آخرین بازدید: ${toPersianDigits(dateStr)}"
+                "Last seen $dateStr"
             }
         }
     }
@@ -60,30 +86,28 @@ object FormatUtils {
         if (bytes == null || bytes <= 0L) return ""
         val kb = bytes / 1024.0
         val mb = kb / 1024.0
-        val raw = when {
+        return when {
             mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
             kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
             else -> "$bytes B"
         }
-        return raw
     }
 
     fun formatErrorFa(errorCode: String): String = when (errorCode) {
-        "invalid_code" -> "کد واردشده نامعتبر است (۵ کاراکتر از الفبای مجاز)."
-        "invalid_server_url" -> "آدرس سرور نامعتبر است. باید با https:// شروع شود."
-        "rate_limit_exceeded" -> "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد دوباره تلاش کنید."
-        "not_an_accepted_contact" -> "این کاربر هنوز مخاطب تأییدشده شما نیست."
-        "blob_too_large" -> "حجم فایل بیشتر از سقف مجاز سرور (۲۰ مگابایت) است."
-        "blob_expired" -> "این فایل منقضی شده و از سرور حذف شده است."
-        "not_found" -> "مورد درخواستی در سرور پیدا نشد."
-        "password_too_short" -> "رمز عبور بکاپ باید حداقل ۸ کاراکتر باشد."
-        "backup_decrypt_failed" -> "رمز عبور اشتباه است یا فایل بکاپ آسیب دیده است."
-        "invalid_backup_format", "unsupported_backup_format", "invalid_backup_data" ->
-            "فرمت فایل بکاپ نامعتبر است."
-        "storage_quota_exceeded" -> "فضای ذخیره‌سازی سرور پر شده است."
-        "turn_not_configured" -> "سرور TURN پیکربندی نشده است."
-        "peer_keys_unavailable" -> "کلید عمومی مخاطب در دسترس نیست. اتصال اینترنت را بررسی کنید."
-        "empty_blob", "empty_voice_file" -> "فایل انتخاب‌شده خالی است."
-        else -> "خطا در انجام عملیات ($errorCode)"
+        "invalid_code" -> "Invalid ID (5 characters required)."
+        "invalid_server_url" -> "Invalid server URL. It must start with https://."
+        "rate_limit_exceeded" -> "Too many attempts. Please wait a moment."
+        "not_an_accepted_contact" -> "This person is not in your contacts yet."
+        "blob_too_large" -> "File exceeds the 20 MB limit."
+        "blob_expired" -> "This file has expired."
+        "not_found" -> "Not found."
+        "password_too_short" -> "Password must be at least 8 characters."
+        "backup_decrypt_failed" -> "Wrong password or damaged backup file."
+        "invalid_backup_format", "unsupported_backup_format", "invalid_backup_data" -> "Invalid backup file."
+        "storage_quota_exceeded" -> "Server storage is full."
+        "turn_not_configured" -> "Voice relay is not configured."
+        "peer_keys_unavailable" -> "Contact is unavailable right now."
+        "empty_blob", "empty_voice_file" -> "Selected file is empty."
+        else -> "Error ($errorCode)"
     }
 }

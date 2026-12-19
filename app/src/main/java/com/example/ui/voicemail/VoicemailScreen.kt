@@ -55,6 +55,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.data.db.CallLogEntity
 import com.example.core.util.FormatUtils
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
 
 @Composable
@@ -63,13 +65,15 @@ fun VoicemailScreen(
     onInitiateCall: (peerCode: String) -> Unit,
     viewModel: VoicemailViewModel = hiltViewModel(),
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val allItems by viewModel.items.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val downloadingIds by viewModel.downloadingIds.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var filter by remember { mutableIntStateOf(0) } // 0=همه، 1=صوتی، 2=بی‌پاسخ
+    var filter by remember { mutableIntStateOf(0) }
 
     val filtered = remember(allItems, filter) {
         when (filter) {
@@ -97,7 +101,7 @@ fun VoicemailScreen(
                 .testTag("voicemail_screen"),
         ) {
             Text(
-                text = "پیام‌های صوتی و بی‌پاسخ‌ها",
+                text = strings.voicemailTitle,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -105,9 +109,9 @@ fun VoicemailScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text("همه") })
-                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text("پیام صوتی") })
-                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text("تماس بی‌پاسخ") })
+                FilterChip(selected = filter == 0, onClick = { filter = 0 }, label = { Text(strings.filterAll) })
+                FilterChip(selected = filter == 1, onClick = { filter = 1 }, label = { Text(strings.filterVoice) })
+                FilterChip(selected = filter == 2, onClick = { filter = 2 }, label = { Text(strings.filterMissed) })
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -126,7 +130,7 @@ fun VoicemailScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "پیام صوتی یا تماس بی‌پاسخی ثبت نشده است",
+                            text = strings.voicemailEmpty,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -177,17 +181,17 @@ fun VoicemailScreen(
                                                     )
                                                     msg.localFilePath == null -> Icon(
                                                         Icons.Rounded.Download,
-                                                        contentDescription = "دانلود",
+                                                        contentDescription = strings.download,
                                                         tint = MaterialTheme.colorScheme.onPrimary,
                                                     )
                                                     isPlaying -> Icon(
                                                         Icons.Rounded.Pause,
-                                                        contentDescription = "توقف",
+                                                        contentDescription = strings.pause,
                                                         tint = MaterialTheme.colorScheme.onPrimary,
                                                     )
                                                     else -> Icon(
                                                         Icons.Rounded.PlayArrow,
-                                                        contentDescription = "پخش",
+                                                        contentDescription = strings.play,
                                                         tint = MaterialTheme.colorScheme.onPrimary,
                                                     )
                                                 }
@@ -196,7 +200,7 @@ fun VoicemailScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(item.displayName, style = MaterialTheme.typography.titleSmall)
                                                 Text(
-                                                    text = "پیام صوتی • ${FormatUtils.formatTimeShort(msg.timestamp)}",
+                                                    text = "${strings.voiceMessageLabel} • ${FormatUtils.formatTimeShort(msg.timestamp, language)}",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -225,12 +229,12 @@ fun VoicemailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = FormatUtils.formatDurationMs(if (isActive && pos > 0L) pos else dur),
+                                                text = FormatUtils.formatDurationMs(if (isActive && pos > 0L) pos else dur, language),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             TextButton(onClick = { onOpenChat(item.peerCode, false) }) {
-                                                Text("مشاهده در چت")
+                                                Text(strings.viewInChat)
                                             }
                                         }
                                     }
@@ -238,10 +242,10 @@ fun VoicemailScreen(
                             }
 
                             is VoicemailItem.MissedCall -> {
-                                val reasonFa = if (item.callLog.outcome == CallLogEntity.OUTCOME_MISSED_OFFLINE) {
-                                    "آفلاین"
+                                val reasonLabel = if (item.callLog.outcome == CallLogEntity.OUTCOME_MISSED_OFFLINE) {
+                                    strings.offlineCallTag
                                 } else {
-                                    "بی‌پاسخ"
+                                    strings.missedCallTag
                                 }
                                 Card(
                                     shape = RoundedCornerShape(22.dp),
@@ -269,16 +273,16 @@ fun VoicemailScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.displayName, style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                text = "تماس $reasonFa • ${FormatUtils.formatTimeShort(item.timestamp)}",
+                                                text = "$reasonLabel • ${FormatUtils.formatTimeShort(item.timestamp, language)}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = CallDanger,
                                             )
                                         }
                                         IconButton(onClick = { onOpenChat(item.peerCode, true) }) {
-                                            Icon(Icons.Rounded.Mic, contentDescription = "ارسال پیام صوتی", tint = MaterialTheme.colorScheme.primary)
+                                            Icon(Icons.Rounded.Mic, contentDescription = strings.sendVoiceMessage, tint = MaterialTheme.colorScheme.primary)
                                         }
                                         IconButton(onClick = { onInitiateCall(item.peerCode) }) {
-                                            Icon(Icons.Rounded.Call, contentDescription = "تماس مجدد", tint = MaterialTheme.colorScheme.primary)
+                                            Icon(Icons.Rounded.Call, contentDescription = strings.callAgain, tint = MaterialTheme.colorScheme.primary)
                                         }
                                     }
                                 }

@@ -27,28 +27,28 @@ class NotificationHelper @Inject constructor(
     fun ensureChannels() {
         val serviceChannel = NotificationChannel(
             CHANNEL_RELAY_SERVICE,
-            "اتصال پس‌زمینه هم‌آوا",
+            "xCall Background Connection",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "نمایش وضعیت اتصال امن و پایدار به سرور رله"
+            description = "Keeps xCall ready to receive private calls and messages"
             setShowBadge(false)
         }
 
         val messagesChannel = NotificationChannel(
             CHANNEL_MESSAGES,
-            "پیام‌های جدید",
+            "Messages",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "اعلان دریافت پیام متنی، فایل و پیام صوتی رمزنگاری‌شده"
+            description = "Alerts for new private messages and voice notes"
             enableVibration(true)
         }
 
         val missedChannel = NotificationChannel(
             CHANNEL_MISSED_CALLS,
-            "تماس‌های بی‌پاسخ و درخواست‌ها",
+            "Missed Calls & Requests",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "اعلان تماس‌های بی‌پاسخ و درخواست‌های مخاطب جدید"
+            description = "Alerts for missed calls and contact requests"
             enableVibration(true)
         }
 
@@ -60,10 +60,10 @@ class NotificationHelper @Inject constructor(
 
         val incomingCallChannel = NotificationChannel(
             CHANNEL_INCOMING_CALLS,
-            "تماس‌های صوتی ورودی",
+            "Incoming Calls",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "نمایش تمام‌صفحه تماس ورودی حتی روی صفحه قفل"
+            description = "Full-screen alert for incoming voice calls"
             enableVibration(true)
             setSound(ringtoneUri, ringAttrs)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -76,10 +76,10 @@ class NotificationHelper @Inject constructor(
 
     fun buildServiceNotification(state: WsConnectionState): Notification {
         val statusText = when (state) {
-            WsConnectionState.Connected -> "متصل به سرور امن"
-            WsConnectionState.Connecting -> "در حال برقراری اتصال امن..."
-            is WsConnectionState.Reconnecting -> "در حال تلاش مجدد برای اتصال (تلاش ${state.attempt})"
-            WsConnectionState.Disconnected -> "اتصال موقتاً قطع است"
+            WsConnectionState.Connected -> "Connected"
+            WsConnectionState.Connecting -> "Connecting..."
+            is WsConnectionState.Reconnecting -> "Reconnecting (${state.attempt})"
+            WsConnectionState.Disconnected -> "Offline"
         }
 
         val openIntent = PendingIntent.getActivity(
@@ -135,7 +135,7 @@ class NotificationHelper @Inject constructor(
     }
 
     fun showMissedCallNotification(peerDisplayName: String, peerCode: String, reason: String) {
-        val reasonFa = if (reason == "offline") "هنگام آفلاین بودن" else "بی‌پاسخ"
+        val reasonText = if (reason == "offline") "While offline" else "No answer"
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_NAVIGATE_VOICEMAIL, true)
@@ -149,8 +149,8 @@ class NotificationHelper @Inject constructor(
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MISSED_CALLS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("تماس بی‌پاسخ از $peerDisplayName")
-            .setContentText("تماس صوتی ($reasonFa) — برای ارسال پیام صوتی لمس کنید")
+            .setContentTitle("Missed call from $peerDisplayName")
+            .setContentText("$reasonText — tap to send a voice message")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
@@ -175,8 +175,8 @@ class NotificationHelper @Inject constructor(
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MISSED_CALLS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("درخواست مخاطب جدید")
-            .setContentText("کاربر با کد $fromCode درخواست ارتباط ارسال کرده است")
+            .setContentTitle("New contact request")
+            .setContentText("$fromCode wants to connect on xCall")
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

@@ -4,12 +4,14 @@ package com.example.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.crypto.CryptoResult
+import com.example.core.data.prefs.AccentColorOption
+import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AppPreferences
 import com.example.core.data.prefs.AppSettings
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.repository.IdentityRepository
-import com.example.core.util.FormatUtils
+import com.example.core.network.ApiResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +20,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+sealed interface SettingsNotice {
+    data object ServerSaved : SettingsNotice
+    data object ServerInvalid : SettingsNotice
+    data object PinDisabled : SettingsNotice
+    data object PinSaved : SettingsNotice
+    data object PinInvalid : SettingsNotice
+    data object BackupCreated : SettingsNotice
+    data class BackupRestored(val code: String) : SettingsNotice
+    data class ErrorCode(val code: String) : SettingsNotice
+}
+
+data class HealthCheckState(
+    val isChecking: Boolean = false,
+    val isOk: Boolean? = null,
+    val serverStatus: String? = null,
+    val errorCode: String? = null,
+)
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -35,28 +55,61 @@ class SettingsViewModel @Inject constructor(
     val serverBaseUrl: StateFlow<String> = identityRepository.serverBaseUrlFlow
     val optionalCertPin: StateFlow<String?> = identityRepository.certPinFlow
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _notice = MutableStateFlow<SettingsNotice?>(null)
+    val notice: StateFlow<SettingsNotice?> = _notice.asStateFlow()
+
+    private val _healthState = MutableStateFlow(HealthCheckState())
+    val healthState: StateFlow<HealthCheckState> = _healthState.asStateFlow()
 
     private val _exportedBackupJson = MutableStateFlow<String?>(null)
     val exportedBackupJson: StateFlow<String?> = _exportedBackupJson.asStateFlow()
 
     fun saveServerUrl(url: String): Boolean {
         val ok = identityRepository.updateServerBaseUrl(url)
-        _statusMessage.value = if (ok) {
-            "آدرس سرور ذخیره شد. اتصال مجدد برقرار می‌شود."
-        } else {
-            "آدرس سرور نامعتبر است (باید با https:// شروع شود)."
-        }
+        _notice.value = if (ok) SettingsNotice.ServerSaved else SettingsNotice.ServerInvalid
+        _healthState.value = HealthCheckState()
         return ok
+    }
+
+    fun checkServerHealth(rawUrl: String) {
+        if (!identityRepository.updateServerBaseUrl(rawUrl)) {
+            _healthState.value = HealthCheckState(isOk = false, errorCode = "invalid_server_url")
+            return
+        }
+        viewModelScope.launch {
+            _healthState.value = HealthCheckState(isChecking = true)
+            when (val res = identityRepository.checkServerHealth()) {
+                is ApiResult.Success -> {
+                    _healthState.value = HealthCheckState(
+                        isChecking = false,
+                        isOk = true,
+                        serverStatus = res.data.status,
+                    )
+                }
+                is ApiResult.HttpError -> {
+                    _healthState.value = HealthCheckState(
+                        isChecking = false,
+                        isOk = false,
+                        errorCode = res.errorCode,
+                    )
+                }
+                is ApiResult.NetworkError -> {
+                    _healthState.value = HealthCheckState(
+                        isChecking = false,
+                        isOk = false,
+                        errorCode = "network_error",
+                    )
+                }
+            }
+        }
     }
 
     fun saveOptionalCertPin(pin: String) {
         val ok = identityRepository.updateOptionalCertPin(pin)
-        _statusMessage.value = if (ok) {
-            if (pin.isBlank()) "Certificate Pinning اختیاری غیرفعال شد." else "Certificate Pin ذخیره شد (پس از بازنشانی برنامه اعمال می‌شود)."
-        } else {
-            "فرمت Pin نامعتبر است (مثال: sha256/...)."
+        _notice.value = when {
+            !ok -> SettingsNotice.PinInvalid
+            pin.isBlank() -> SettingsNotice.PinDisabled
+            else -> SettingsNotice.PinSaved
         }
     }
 
@@ -76,15 +129,23 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setThemeMode(mode) }
     }
 
+    fun setAccentColor(accent: AccentColorOption) {
+        viewModelScope.launch { appPreferences.setAccentColor(accent) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { appPreferences.setLanguage(language) }
+    }
+
     fun exportBackup(password: String) {
         viewModelScope.launch {
             when (val res = identityRepository.exportEncryptedBackup(password)) {
                 is CryptoResult.Success -> {
                     _exportedBackupJson.value = res.value
-                    _statusMessage.value = "بکاپ رمزشده با Argon2id آماده شد."
+                    _notice.value = SettingsNotice.BackupCreated
                 }
                 is CryptoResult.Failure -> {
-                    _statusMessage.value = FormatUtils.formatErrorFa(res.reason)
+                    _notice.value = SettingsNotice.ErrorCode(res.reason)
                 }
             }
         }
@@ -94,10 +155,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             when (val res = identityRepository.importEncryptedBackup(json, password)) {
                 is CryptoResult.Success -> {
-                    _statusMessage.value = "هویت ${res.value.code} با موفقیت بازیابی شد."
+                    _notice.value = SettingsNotice.BackupRestored(res.value.code)
                 }
                 is CryptoResult.Failure -> {
-                    _statusMessage.value = FormatUtils.formatErrorFa(res.reason)
+                    _notice.value = SettingsNotice.ErrorCode(res.reason)
                 }
             }
         }
@@ -107,7 +168,7 @@ class SettingsViewModel @Inject constructor(
         _exportedBackupJson.value = null
     }
 
-    fun clearStatusMessage() {
-        _statusMessage.value = null
+    fun clearNotice() {
+        _notice.value = null
     }
 }

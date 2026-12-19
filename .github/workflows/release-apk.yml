@@ -175,7 +175,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build multi-ABI APKs
-        run: ./gradlew ${{ steps.signing.outputs.gradle_task }} -PenableAbiSplits=true --no-daemon
+        run: ./gradlew ${{ steps.signing.outputs.gradle_task }} -PenableAbiSplits=true -PenableMinify=true --no-daemon
 
       - name: Package and rename APKs by architecture
         id: package
@@ -195,7 +195,7 @@ jobs:
           for ARCH in arm64-v8a armeabi-v7a x86_64 universal; do
             SRC=$(find "$OUT_DIR" -maxdepth 1 -name "*${ARCH}*.apk" | head -n1 || true)
             if [[ -n "$SRC" && -f "$SRC" ]]; then
-              DEST="${DIST_DIR}/HamAva-${VERSION}-Android-${ARCH}.apk"
+              DEST="${DIST_DIR}/xCall-${VERSION}-Android-${ARCH}.apk"
               cp "$SRC" "$DEST"
               echo "Packaged: $DEST"
             else
@@ -220,7 +220,7 @@ jobs:
           SIGNED="${{ steps.signing.outputs.signed_mode }}"
           SHORT_SHA="${GITHUB_SHA::7}"
           {
-            echo "## HamAva v${VERSION}"
+            echo "## xCall v${VERSION}"
             echo ""
             echo "Automated multi-architecture Android APK build published directly to GitHub Releases (no Actions artifact storage used)."
             echo ""
@@ -228,9 +228,9 @@ jobs:
             if [[ "$SIGNED" == "release" ]]; then
               echo "- **Signing:** Release keystore (GitHub Secrets)"
             else
-              echo "- **Signing:** Debug-signed fallback (add \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` secrets for production release signing)"
+              echo "- **Signing:** Debug-signed fallback (R8 minified; add \`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` secrets for production release signing)"
             fi
-            echo "- **Included Architectures:** \`arm64-v8a\`, \`armeabi-v7a\`, \`x86_64\`, \`universal\`"
+            echo "- **Included Architectures:** \`arm64-v8a\`, \`armeabi-v7a\`, \`x86_64\`, \`universal\` (recommended: \`arm64-v8a\` for modern phones)"
             echo ""
             echo "### SHA-256 Checksums"
             echo '```text'
@@ -243,13 +243,13 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: HamAva ${{ steps.version.outputs.tag }}
+          name: xCall ${{ steps.version.outputs.tag }}
           body_path: dist/RELEASE_NOTES.md
           prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
           draft: false
           make_latest: ${{ steps.version.outputs.prerelease != 'true' && 'true' || 'false' }}
           files: |
-            dist/HamAva-*.apk
+            dist/xCall-*.apk
             dist/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

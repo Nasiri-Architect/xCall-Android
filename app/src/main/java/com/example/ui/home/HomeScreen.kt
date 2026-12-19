@@ -87,6 +87,8 @@ import com.example.core.model.UserCode
 import com.example.core.service.RelayConnectionService
 import com.example.core.service.WsConnectionState
 import com.example.core.util.FormatUtils
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOffline
 import com.example.ui.theme.StatusOnline
@@ -99,9 +101,11 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=مخاطبین، 1=درخواست‌ها، 2=تماس‌ها
+    var selectedSection by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ContactEntity?>(null) }
 
@@ -121,7 +125,7 @@ fun HomeScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_contact_fab"),
             ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = "افزودن مخاطب")
+                Icon(Icons.Rounded.PersonAdd, contentDescription = strings.addContact)
             }
         },
     ) { innerPadding ->
@@ -140,9 +144,15 @@ fun HomeScreen(
                     pendingOutboxCount = state.pendingOutboxCount,
                     onCopy = {
                         copyCodeToClipboard(context, state.myCode)
-                        android.widget.Toast.makeText(context, "کد شما کپی شد", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, strings.copiedToast, android.widget.Toast.LENGTH_SHORT).show()
                     },
-                    onShare = { shareCode(context, state.myCode) },
+                    onShare = {
+                        shareCode(
+                            context = context,
+                            text = strings.shareIdMessage(state.myCode),
+                            chooserTitle = strings.shareIdChooser,
+                        )
+                    },
                     onReconnect = {
                         RelayConnectionService.reconnect(context)
                         viewModel.refreshContacts()
@@ -159,30 +169,26 @@ fun HomeScreen(
                     FilterChip(
                         selected = selectedSection == 0,
                         onClick = { selectedSection = 0 },
-                        label = { Text("مخاطبین (${FormatUtils.toPersianDigits(state.contacts.size.toString())})") },
+                        label = { Text(strings.tabContacts(state.contacts.size)) },
                         modifier = Modifier.testTag("tab_contacts"),
                     )
                     FilterChip(
                         selected = selectedSection == 1,
                         onClick = { selectedSection = 1 },
-                        label = {
-                            val reqCount = state.incomingRequests.size
-                            val suffix = if (reqCount > 0) " (${FormatUtils.toPersianDigits(reqCount.toString())})" else ""
-                            Text("درخواست‌ها$suffix")
-                        },
+                        label = { Text(strings.tabRequests(state.incomingRequests.size)) },
                         modifier = Modifier.testTag("tab_requests"),
                     )
                     FilterChip(
                         selected = selectedSection == 2,
                         onClick = { selectedSection = 2 },
-                        label = { Text("تماس‌ها") },
+                        label = { Text(strings.tabCalls) },
                         modifier = Modifier.testTag("tab_recent_calls"),
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(onClick = viewModel::refreshContacts) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "به‌روزرسانی",
+                            contentDescription = strings.refresh,
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -194,8 +200,8 @@ fun HomeScreen(
                     if (state.contacts.isEmpty()) {
                         item {
                             EmptySectionCard(
-                                title = "هنوز مخاطبی اضافه نشده",
-                                subtitle = "کد ۵ حرفی خود را با خانواده و دوستان به اشتراک بگذارید یا با دکمه پایین کد آن‌ها را وارد کنید.",
+                                title = strings.emptyContactsTitle,
+                                subtitle = strings.emptyContactsSubtitle,
                             )
                         }
                     } else {
@@ -217,15 +223,15 @@ fun HomeScreen(
                     if (state.incomingRequests.isEmpty() && state.outgoingRequests.isEmpty() && state.blockedContacts.isEmpty()) {
                         item {
                             EmptySectionCard(
-                                title = "درخواست در انتظاری نیست",
-                                subtitle = "درخواست‌های دریافتی، ارسالی و لیست افراد مسدود در این بخش نمایش داده می‌شوند.",
+                                title = strings.emptyRequestsTitle,
+                                subtitle = strings.emptyRequestsSubtitle,
                             )
                         }
                     } else {
                         if (state.incomingRequests.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "درخواست‌های ورودی",
+                                    text = strings.incomingRequests,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -241,7 +247,7 @@ fun HomeScreen(
                         if (state.outgoingRequests.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "درخواست‌های ارسالی (در انتظار تأیید)",
+                                    text = strings.outgoingRequests,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 6.dp),
@@ -270,7 +276,7 @@ fun HomeScreen(
                                         }
                                         Spacer(modifier = Modifier.weight(1f))
                                         Text(
-                                            text = "در انتظار",
+                                            text = strings.pendingLabel,
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -281,7 +287,7 @@ fun HomeScreen(
                         if (state.blockedContacts.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "کاربران مسدودشده",
+                                    text = strings.blockedUsers,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = CallDanger,
                                     modifier = Modifier.padding(top = 6.dp),
@@ -308,7 +314,7 @@ fun HomeScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         TextButton(onClick = { viewModel.unblockContact(blocked.code) }) {
-                                            Text("رفع مسدودیت")
+                                            Text(strings.unblock)
                                         }
                                     }
                                 }
@@ -321,8 +327,8 @@ fun HomeScreen(
                     if (state.recentCalls.isEmpty()) {
                         item {
                             EmptySectionCard(
-                                title = "تاریخچه تماس خالی است",
-                                subtitle = "تماس‌های ورودی، خروجی و بی‌پاسخ شما اینجا ذخیره می‌شوند.",
+                                title = strings.emptyCallsTitle,
+                                subtitle = strings.emptyCallsSubtitle,
                             )
                         }
                     } else {
@@ -372,24 +378,27 @@ private fun MyIdentityCodeCard(
     onShare: () -> Unit,
     onReconnect: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
+
     val cardGradient = Brush.linearGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.surfaceVariant,
         ),
     )
 
     val (statusText, dotColor) = when (wsState) {
-        WsConnectionState.Connected -> "متصل و آماده دریافت" to StatusOnline
-        WsConnectionState.Connecting -> "در حال اتصال..." to MaterialTheme.colorScheme.tertiaryContainer
-        is WsConnectionState.Reconnecting -> "اتصال مجدد (${FormatUtils.toPersianDigits(wsState.attempt.toString())})" to MaterialTheme.colorScheme.tertiaryContainer
-        WsConnectionState.Disconnected -> "قطع ارتباط" to CallDanger
+        WsConnectionState.Connected -> strings.statusConnected to StatusOnline
+        WsConnectionState.Connecting -> strings.statusConnecting to MaterialTheme.colorScheme.primary
+        is WsConnectionState.Reconnecting -> strings.statusReconnecting(wsState.attempt) to MaterialTheme.colorScheme.primary
+        WsConnectionState.Disconnected -> strings.statusDisconnected to CallDanger
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(cardGradient)
             .padding(20.dp)
             .testTag("my_code_card"),
@@ -401,14 +410,14 @@ private fun MyIdentityCodeCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "کد اختصاصی من",
+                    text = strings.myIdLabel,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                 )
 
                 Surface(
                     onClick = onReconnect,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(50),
                 ) {
                     Row(
@@ -425,7 +434,7 @@ private fun MyIdentityCodeCard(
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -441,10 +450,10 @@ private fun MyIdentityCodeCard(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = code.ifEmpty { "-----" },
-                        fontSize = 38.sp,
+                        fontSize = 36.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 6.sp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.testTag("my_user_code_text"),
                     )
                 }
@@ -456,8 +465,8 @@ private fun MyIdentityCodeCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "کپی کد",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            contentDescription = strings.copy,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                     IconButton(
@@ -466,8 +475,8 @@ private fun MyIdentityCodeCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
-                            contentDescription = "اشتراک‌گذاری کد",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            contentDescription = strings.share,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 }
@@ -476,9 +485,11 @@ private fun MyIdentityCodeCard(
             if (pendingOutboxCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "${FormatUtils.toPersianDigits(pendingOutboxCount.toString())} پیام در صف ارسال آفلاین است",
+                    text = strings.pendingQueueNotice(pendingOutboxCount).let {
+                        FormatUtils.localizeDigits(it, language)
+                    },
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                 )
             }
         }
@@ -495,6 +506,8 @@ private fun ContactRowCard(
     onBlock: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
@@ -561,11 +574,11 @@ private fun ContactRowCard(
                 }
                 val subtitle = when {
                     lastMessage != null -> when (lastMessage.kind) {
-                        MessageEntity.KIND_VOICE -> "پیام صوتی"
-                        MessageEntity.KIND_FILE -> lastMessage.fileName ?: "فایل پیوست"
+                        MessageEntity.KIND_VOICE -> strings.voiceMessageLabel
+                        MessageEntity.KIND_FILE -> lastMessage.fileName ?: strings.attachmentLabel
                         else -> lastMessage.text.orEmpty()
                     }
-                    else -> FormatUtils.formatLastSeen(contact.isOnline, contact.lastSeen)
+                    else -> FormatUtils.formatLastSeen(contact.isOnline, contact.lastSeen, language)
                 }
                 Text(
                     text = subtitle,
@@ -577,28 +590,28 @@ private fun ContactRowCard(
             }
 
             IconButton(onClick = onCall, modifier = Modifier.testTag("call_contact_${contact.code}")) {
-                Icon(Icons.Rounded.Call, contentDescription = "تماس صوتی", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Call, contentDescription = strings.voiceCall, tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = onOpenChat, modifier = Modifier.testTag("chat_contact_${contact.code}")) {
-                Icon(Icons.Rounded.Chat, contentDescription = "پیام", tint = MaterialTheme.colorScheme.secondary)
+                Icon(Icons.Rounded.Chat, contentDescription = strings.message, tint = MaterialTheme.colorScheme.secondary)
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "گزینه‌های بیشتر")
+                    Icon(Icons.Rounded.MoreVert, contentDescription = strings.moreOptions)
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("تغییر نام محلی") },
+                        text = { Text(strings.renameLocal) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                         onClick = { menuExpanded = false; onRename() },
                     )
                     DropdownMenuItem(
-                        text = { Text("مسدود کردن") },
+                        text = { Text(strings.blockUser) },
                         leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null) },
                         onClick = { menuExpanded = false; onBlock() },
                     )
                     DropdownMenuItem(
-                        text = { Text("حذف مخاطب", color = CallDanger) },
+                        text = { Text(strings.deleteContact, color = CallDanger) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = CallDanger) },
                         onClick = { menuExpanded = false; onDelete() },
                     )
@@ -614,6 +627,7 @@ private fun IncomingRequestCard(
     onAccept: () -> Unit,
     onReject: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -636,16 +650,16 @@ private fun IncomingRequestCard(
                     )
                 }
                 Text(
-                    text = "درخواست افزودن به مخاطبین",
+                    text = strings.requestAddSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                 )
             }
             IconButton(onClick = onAccept) {
-                Icon(Icons.Rounded.Check, contentDescription = "قبول", tint = StatusOnline)
+                Icon(Icons.Rounded.Check, contentDescription = strings.accept, tint = StatusOnline)
             }
             IconButton(onClick = onReject) {
-                Icon(Icons.Rounded.Close, contentDescription = "رد", tint = CallDanger)
+                Icon(Icons.Rounded.Close, contentDescription = strings.reject, tint = CallDanger)
             }
         }
     }
@@ -658,6 +672,8 @@ private fun RecentCallCard(
     onCallAgain: () -> Unit,
     onLeaveVoice: () -> Unit,
 ) {
+    val strings = LocalAppStrings.current
+    val language = LocalAppLanguage.current
     val isMissed = callLog.outcome == CallLogEntity.OUTCOME_MISSED_OFFLINE ||
         callLog.outcome == CallLogEntity.OUTCOME_MISSED_NO_ANSWER
     val icon = when {
@@ -666,13 +682,13 @@ private fun RecentCallCard(
         else -> Icons.Rounded.CallMade
     }
     val tint = if (isMissed) CallDanger else MaterialTheme.colorScheme.primary
-    val outcomeFa = when (callLog.outcome) {
-        CallLogEntity.OUTCOME_MISSED_OFFLINE -> "بی‌پاسخ (آفلاین)"
-        CallLogEntity.OUTCOME_MISSED_NO_ANSWER -> "بی‌پاسخ"
-        CallLogEntity.OUTCOME_REJECTED -> "رد شده"
-        CallLogEntity.OUTCOME_BUSY -> "مشغول"
-        CallLogEntity.OUTCOME_CANCELLED -> "لغو شده"
-        else -> "مدت ${FormatUtils.formatDurationSeconds(callLog.durationSeconds)}"
+    val outcomeText = when (callLog.outcome) {
+        CallLogEntity.OUTCOME_MISSED_OFFLINE -> strings.missedOffline
+        CallLogEntity.OUTCOME_MISSED_NO_ANSWER -> strings.missed
+        CallLogEntity.OUTCOME_REJECTED -> strings.rejected
+        CallLogEntity.OUTCOME_BUSY -> strings.busy
+        CallLogEntity.OUTCOME_CANCELLED -> strings.cancelled
+        else -> strings.callDuration(FormatUtils.formatDurationSeconds(callLog.durationSeconds, language))
     }
 
     Card(
@@ -693,18 +709,18 @@ private fun RecentCallCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(displayName, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "$outcomeFa • ${FormatUtils.formatTimeShort(callLog.timestamp)}",
+                    text = "$outcomeText • ${FormatUtils.formatTimeShort(callLog.timestamp, language)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (isMissed) {
                 TextButton(onClick = onLeaveVoice) {
-                    Text("پیام صوتی")
+                    Text(strings.voiceMessageLabel)
                 }
             }
             IconButton(onClick = onCallAgain) {
-                Icon(Icons.Rounded.Call, contentDescription = "تماس مجدد", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Call, contentDescription = strings.callAgain, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -741,14 +757,15 @@ private fun AddContactDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var code by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("افزودن مخاطب جدید") },
+        title = { Text(strings.addContactTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "کد ۵ حرفی مخاطب را وارد کنید (حروف O, I, L و اعداد 0, 1 مجاز نیستند).",
+                    text = strings.addContactHint,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -770,11 +787,11 @@ private fun AddContactDialog(
                 enabled = UserCode.isValid(code),
                 modifier = Modifier.testTag("submit_add_contact_button"),
             ) {
-                Text("ارسال درخواست")
+                Text(strings.sendRequest)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("انصراف") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         },
     )
 }
@@ -785,43 +802,44 @@ private fun RenameContactDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var alias by remember { mutableStateOf(contact.localAlias.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("نام محلی مخاطب") },
+        title = { Text(strings.renameTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "این نام فقط روی گوشی شما ذخیره می‌شود و هرگز به سرور ارسال نخواهد شد.",
+                    text = strings.renameHint,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedTextField(
                     value = alias,
                     onValueChange = { alias = it },
                     singleLine = true,
-                    label = { Text("نام دلخواه") },
+                    label = { Text(strings.nicknameLabel) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(alias) }) { Text("ذخیره") }
+            Button(onClick = { onSave(alias) }) { Text(strings.save) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("انصراف") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         },
     )
 }
 
 private fun copyCodeToClipboard(context: Context, code: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("HamAva Code", code))
+    cm.setPrimaryClip(ClipData.newPlainText("xCall ID", code))
 }
 
-private fun shareCode(context: Context, code: String) {
+private fun shareCode(context: Context, text: String, chooserTitle: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "کد من در هم‌آوا: $code")
+        putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری کد هم‌آوا"))
+    context.startActivity(Intent.createChooser(intent, chooserTitle))
 }

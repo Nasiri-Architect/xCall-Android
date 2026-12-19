@@ -14,25 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,18 +43,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.theme.CallDanger
-import com.example.ui.theme.StatusOnline
+import com.example.core.data.prefs.AppLanguage
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalAppStrings
 
 @Composable
 fun OnboardingScreen(
@@ -70,6 +68,8 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
+    val currentLanguage = LocalAppLanguage.current
     val context = LocalContext.current
     var showRestoreDialog by remember { mutableStateOf(false) }
 
@@ -79,235 +79,180 @@ fun OnboardingScreen(
         }
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            MaterialTheme.colorScheme.background,
-            MaterialTheme.colorScheme.background,
-        ),
-    )
+    val glowColor = MaterialTheme.colorScheme.primary
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush)
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            glowColor.copy(alpha = 0.22f),
+                            glowColor.copy(alpha = 0.05f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.30f),
+                        radius = size.minDimension * 0.72f,
+                    ),
+                )
+            }
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 16.dp)
             .testTag("onboarding_screen"),
-        contentAlignment = Alignment.Center,
     ) {
+        // Minimal top language switcher
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                ) {
+                    TextButton(
+                        onClick = { viewModel.setLanguage(AppLanguage.EN) },
+                        modifier = Modifier.testTag("lang_en_button"),
+                    ) {
+                        Text(
+                            text = "EN",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (currentLanguage == AppLanguage.EN) FontWeight.Bold else FontWeight.Normal,
+                            color = if (currentLanguage == AppLanguage.EN) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    TextButton(
+                        onClick = { viewModel.setLanguage(AppLanguage.FA) },
+                        modifier = Modifier.testTag("lang_fa_button"),
+                    ) {
+                        Text(
+                            text = "فا",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (currentLanguage == AppLanguage.FA) FontWeight.Bold else FontWeight.Normal,
+                            color = if (currentLanguage == AppLanguage.FA) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Minimal centered welcome
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .align(Alignment.Center)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
-                    contentDescription = "هم‌آوا",
+                    contentDescription = strings.appName,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(44.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "خوش آمدید به هم‌آوا",
-                style = MaterialTheme.typography.headlineMedium,
+                text = strings.appName,
+                style = MaterialTheme.typography.displayLarge,
+                fontSize = 40.sp,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "تماس صوتی باکیفیت و پیام‌رسانی خصوصی با رمزنگاری سرتاسری برای خانواده و دوستان — بدون نیاز به شماره تلفن.",
-                style = MaterialTheme.typography.bodyLarge,
+                text = strings.onboardingTagline,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                ),
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Dns,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "آدرس سرور رله",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = state.serverUrl,
-                            onValueChange = viewModel::onServerUrlChanged,
-                            singleLine = true,
-                            placeholder = { Text("https://kaalk.ir:18443") },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("server_url_input"),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            onClick = viewModel::checkServerHealth,
-                            enabled = !state.isCheckingHealth && !state.isRegistering,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("check_health_button"),
-                        ) {
-                            if (state.isCheckingHealth) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Text("بررسی اتصال سرور")
-                        }
-
-                        if (state.isHealthOk == true) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "سرور متصل است",
-                                tint = StatusOnline,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        } else if (state.isHealthOk == false) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = "خطا در اتصال",
-                                tint = CallDanger,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = state.healthMessage != null) {
-                        Text(
-                            text = state.healthMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (state.isHealthOk == true) StatusOnline else CallDanger,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "رمزنگاری libsodium",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Key,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "کد ۵ حرفی اختصاصی",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = strings.onboardingPrivacyNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
 
-            AnimatedVisibility(visible = state.errorMessage != null) {
+            AnimatedVisibility(visible = state.errorCode != null) {
+                val message = when (state.errorCode) {
+                    "network_error" -> strings.connectionFailedMsg
+                    null -> ""
+                    else -> strings.formatError(state.errorCode!!)
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp),
+                        .padding(top = 20.dp),
                 ) {
                     Text(
-                        text = state.errorMessage.orEmpty(),
+                        text = message,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(22.dp))
-
+        // Bottom minimal actions
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Button(
                 onClick = viewModel::register,
                 enabled = !state.isRegistering && !state.isRestoring,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(56.dp)
                     .testTag("register_button"),
             ) {
                 if (state.isRegistering) {
@@ -317,30 +262,29 @@ fun OnboardingScreen(
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("در حال تولید کلیدها و ثبت‌نام...")
+                    Text(strings.onboardingSettingUp, style = MaterialTheme.typography.titleSmall)
                 } else {
-                    Text("ساخت حساب امن و دریافت کد ۵ حرفی", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (state.errorCode != null) strings.retry else strings.onboardingGetStarted,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            OutlinedButton(
+            TextButton(
                 onClick = { showRestoreDialog = true },
                 enabled = !state.isRegistering && !state.isRestoring,
-                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
+                    .height(48.dp)
                     .testTag("restore_backup_button"),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Restore,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                Text(
+                    text = strings.onboardingRestore,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("بازیابی از بکاپ رمزشده")
             }
         }
     }
@@ -365,6 +309,7 @@ private fun RestoreBackupDialog(
     onDismiss: () -> Unit,
     onConfirm: (json: String, password: String) -> Unit,
 ) {
+    val strings = LocalAppStrings.current
     var backupText by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -382,11 +327,11 @@ private fun RestoreBackupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("بازیابی هویت و کلیدها") },
+        title = { Text(strings.restoreDialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "فایل بکاپ JSON را انتخاب کنید یا محتوای آن را جای‌گذاری کرده و رمز عبور بکاپ را وارد نمایید.",
+                    text = strings.restoreDialogBody,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
@@ -395,13 +340,13 @@ private fun RestoreBackupDialog(
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("انتخاب فایل بکاپ")
+                    Text(strings.chooseBackupFile)
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     OutlinedTextField(
                         value = backupText,
                         onValueChange = { backupText = it },
-                        label = { Text("محتوای بکاپ") },
+                        label = { Text(strings.backupContentLabel) },
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -409,7 +354,7 @@ private fun RestoreBackupDialog(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("رمز عبور بکاپ") },
+                    label = { Text(strings.backupPasswordLabel) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
@@ -421,12 +366,12 @@ private fun RestoreBackupDialog(
                 onClick = { onConfirm(backupText, password) },
                 enabled = backupText.isNotBlank() && password.isNotBlank() && !isLoading,
             ) {
-                Text("بازیابی")
+                Text(strings.restoreAction)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("انصراف")
+                Text(strings.cancel)
             }
         },
     )
