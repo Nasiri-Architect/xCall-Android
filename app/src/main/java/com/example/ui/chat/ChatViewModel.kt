@@ -15,6 +15,7 @@ import com.example.core.data.db.MessageEntity
 import com.example.core.data.repository.ContactsRepository
 import com.example.core.data.repository.MessagingRepository
 import com.example.core.data.repository.SendMessageResult
+import com.example.core.service.NotificationHelper
 import com.example.core.util.FormatUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,7 @@ class ChatViewModel @Inject constructor(
     private val contactsRepository: ContactsRepository,
     private val recorder: OggOpusRecorder,
     private val playerController: VoicePlayerController,
+    private val notificationHelper: NotificationHelper,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -54,7 +56,12 @@ class ChatViewModel @Inject constructor(
     private var boundPeerCode: String? = null
 
     fun bindPeer(peerCode: String) {
-        if (boundPeerCode == peerCode) return
+        messagingRepository.activeChatPeer = peerCode
+        notificationHelper.cancelMessageNotification(peerCode)
+        if (boundPeerCode == peerCode) {
+            viewModelScope.launch { messagingRepository.markConversationRead(peerCode) }
+            return
+        }
         boundPeerCode = peerCode
         _uiState.value = _uiState.value.copy(peerCode = peerCode)
 
@@ -67,11 +74,26 @@ class ChatViewModel @Inject constructor(
         messagingRepository.observeConversation(peerCode)
             .onEach { list ->
                 _uiState.value = _uiState.value.copy(messages = list)
+                if (list.any { it.direction == MessageEntity.DIR_INCOMING && !it.isRead }) {
+                    messagingRepository.markConversationRead(peerCode)
+                    notificationHelper.cancelMessageNotification(peerCode)
+                }
             }
             .launchIn(viewModelScope)
 
         viewModelScope.launch {
             messagingRepository.markConversationRead(peerCode)
+        }
+    }
+
+    fun onChatVisible(peerCode: String) {
+        messagingRepository.activeChatPeer = peerCode
+        notificationHelper.cancelMessageNotification(peerCode)
+    }
+
+    fun onChatHidden(peerCode: String) {
+        if (messagingRepository.activeChatPeer == peerCode) {
+            messagingRepository.activeChatPeer = null
         }
     }
 
@@ -222,6 +244,11 @@ class ChatViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        boundPeerCode?.let { code ->
+            if (messagingRepository.activeChatPeer == code) {
+                messagingRepository.activeChatPeer = null
+            }
+        }
         recorder.cancelRecording()
         super.onCleared()
     }

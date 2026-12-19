@@ -145,3 +145,8 @@ data class PendingEventAckEntity(
         const val TYPE_EVENT_ACK = "event_ack"
     }
 }
+
+data class PeerUnreadCount(
+    val peerCode: String,
+    val unreadCount: Int,
+)

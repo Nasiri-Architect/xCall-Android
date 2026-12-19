@@ -7,8 +7,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.PowerManager
+import com.example.core.call.CallSessionManager
 import com.example.core.crypto.SecureIdentityStore
 import com.example.core.data.db.MessageEntity
+import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AppPreferences
 import com.example.core.data.repository.CallHistoryRepository
 import com.example.core.data.repository.ContactsRepository
@@ -61,6 +63,7 @@ class RelayWebSocketManager @Inject constructor(
     private val callHistoryRepository: CallHistoryRepository,
     private val notificationHelper: NotificationHelper,
     private val appPreferences: AppPreferences,
+    private val callSessionManager: CallSessionManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isRunning = AtomicBoolean(false)
@@ -246,7 +249,7 @@ class RelayWebSocketManager @Inject constructor(
             is WsServerFrame.ContactRequest -> {
                 contactsRepository.handleIncomingContactRequest(frame.from, frame.ts)
                 if (notificationsEnabled()) {
-                    notificationHelper.showContactRequestNotification(frame.from)
+                    notificationHelper.showContactRequestNotification(frame.from, currentLanguage())
                 }
             }
             is WsServerFrame.ContactAccepted -> {
@@ -258,16 +261,22 @@ class RelayWebSocketManager @Inject constructor(
             is WsServerFrame.MessageReceive -> {
                 withShortWakeLock {
                     val saved = messagingRepository.handleIncomingMessage(frame)
-                    if (saved != null && notificationsEnabled()) {
+                    val isViewingSender = messagingRepository.activeChatPeer == frame.from
+                    if (saved != null && !isViewingSender && notificationsEnabled()) {
                         val contact = contactsRepository.getContact(frame.from)
                         val name = contact?.displayName ?: frame.from
+                        val lang = currentLanguage()
                         val preview = when {
-                            saved.status == MessageEntity.STATUS_FAILED -> "پیام رمزنگاری‌شده دریافت شد"
-                            saved.kind == MessageEntity.KIND_VOICE -> "پیام صوتی جدید"
-                            saved.kind == MessageEntity.KIND_FILE -> "فایل پیوست جدید"
-                            else -> saved.text ?: "پیام جدید"
+                            saved.status == MessageEntity.STATUS_FAILED ->
+                                if (lang == AppLanguage.FA) "پیام رمزنگاری‌شده دریافت شد" else "New encrypted message"
+                            saved.kind == MessageEntity.KIND_VOICE ->
+                                if (lang == AppLanguage.FA) "پیام صوتی جدید" else "New voice message"
+                            saved.kind == MessageEntity.KIND_FILE ->
+                                if (lang == AppLanguage.FA) "فایل پیوست جدید" else (saved.fileName ?: "New attachment")
+                            else -> saved.text ?: if (lang == AppLanguage.FA) "پیام جدید" else "New message"
                         }
-                        notificationHelper.showIncomingMessageNotification(name, frame.from, preview)
+                        val unreadCount = messagingRepository.getUnreadCountForPeer(frame.from)
+                        notificationHelper.showIncomingMessageNotification(name, frame.from, preview, unreadCount)
                     }
                 }
             }
@@ -290,6 +299,7 @@ class RelayWebSocketManager @Inject constructor(
                             peerDisplayName = contact?.displayName ?: frame.from,
                             peerCode = frame.from,
                             reason = frame.reason,
+                            language = currentLanguage(),
                         )
                     }
                 }
@@ -297,7 +307,6 @@ class RelayWebSocketManager @Inject constructor(
             is WsServerFrame.Error -> {
                 messagingRepository.handleWsError(frame.error, frame.ref)
             }
-            // Voice call signaling frames are consumed directly via wsSession.incomingFrames in Stage 4.
             is WsServerFrame.CallInvite,
             is WsServerFrame.CallRinging,
             is WsServerFrame.CallAccept,
@@ -307,13 +316,18 @@ class RelayWebSocketManager @Inject constructor(
             is WsServerFrame.CallEnd,
             is WsServerFrame.IceCandidate,
             is WsServerFrame.CallMissed,
-            is WsServerFrame.Unknown,
-            -> Unit
+            -> {
+                callSessionManager.handleServerSignal(frame)
+            }
+            is WsServerFrame.Unknown -> Unit
         }
     }
 
     private suspend fun notificationsEnabled(): Boolean =
         runCatching { appPreferences.settingsFlow.first().notificationsEnabled }.getOrDefault(true)
+
+    private suspend fun currentLanguage(): AppLanguage =
+        runCatching { appPreferences.settingsFlow.first().language }.getOrDefault(AppLanguage.EN)
 
     private inline fun withShortWakeLock(block: () -> Unit) {
         val wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hamava:ws_event")

@@ -2,6 +2,29 @@
 
 All notable changes to **xCall** are documented in this file.
 
+## [0.5.0] - 2026-12-18
+- **Previous version:** `0.4.0`
+- **Category:** MINOR (Incoming Message Alerts & Live WebRTC Voice Calling)
+
+### Added
+- **Incoming Message Alerts & Unread Indicators:**
+  - High-priority heads-up notification channel (`xcall_messages_v2`) with sound, vibration, badge count, and localized EN/FA previews.
+  - Runtime `POST_NOTIFICATIONS` permission request on Android 13+ when entering Home, plus an inline prompt card to re-enable notifications if denied.
+  - Active chat tracking (`activeChatPeer`) so notifications are suppressed only while actively viewing that sender's conversation and automatically cleared when opened.
+  - Visual unread indicators on `HomeScreen`: accent border, tinted card, bold name and preview, circular unread count badge, unread-first sorting, and total unread badge on the **Home** tab (`NavigationBar` and `NavigationRail`).
+- **Live Voice Calling (Stage 4):**
+  - Audio-only WebRTC engine (`WebRtcAudioClient`) powered by `stream-webrtc-android` with Opus bitrate tuning, hardware AEC/NS/AGC, `GET turn-credentials` integration (with STUN fallback), and remote ICE candidate buffering.
+  - Exact `RelayServer v1.1.0` signaling orchestration (`CallSessionManager`) with outgoing ring timeout, busy rejection, call history logging, and live duration timer.
+  - `CallAudioManager` for `MODE_IN_COMMUNICATION`, audio focus, speaker/earpiece/Bluetooth SCO routing, mic mute, and incoming ringtone/vibration.
+  - `CallForegroundService` (`phoneCall|microphone`), `CallActionReceiver` (`Answer` / `Decline` / `Hang up` notification actions), lock-screen-capable `CallActivity`, minimal obsidian-dark bilingual `CallScreen`, post-missed/rejected/busy/offline voice message prompt, and clickable **Active Call Banner** inside navigation.
+
+### Changed
+- Wired `onInitiateCall` directly to live WebRTC calling with runtime `RECORD_AUDIO` permission handling, removing the Stage 4 placeholder dialog.
+- Updated `NotificationHelper` channels and strings to respect user language (`EN` / `FA`).
+
+### Known Limitations
+- `RelayServer v1.1.0` does not support mid-call SDP renegotiation for ICE restart.
+
 ## [0.4.0] - 2026-12-18
 - **Previous version:** `0.3.0`
 - **Category:** MINOR (Branding, Bilingual UI, Customization & APK Optimization)

@@ -51,6 +51,9 @@ class MessagingRepository @Inject constructor(
         File(context.filesDir, DECRYPTED_MEDIA_DIR).apply { mkdirs() }
     }
 
+    @Volatile
+    var activeChatPeer: String? = null
+
     fun observeConversation(peerCode: String): Flow<List<MessageEntity>> =
         messageDao.observeConversation(peerCode)
 
@@ -61,6 +64,18 @@ class MessagingRepository @Inject constructor(
         messageDao.observeLastMessagesPerPeer()
 
     fun observeTotalUnreadCount(): Flow<Int> = messageDao.observeTotalUnreadCount()
+
+    fun observeUnreadCountsPerPeer(): Flow<Map<String, Int>> =
+        messageDao.observeUnreadCountsPerPeer().let { flow ->
+            kotlinx.coroutines.flow.flow {
+                flow.collect { rows ->
+                    emit(rows.associate { it.peerCode to it.unreadCount })
+                }
+            }
+        }
+
+    suspend fun getUnreadCountForPeer(peerCode: String): Int =
+        runCatching { messageDao.observeUnreadCountForPeer(peerCode).first() }.getOrDefault(1)
 
     fun observePendingOutboxCount(): Flow<Int> = outboxDao.observePendingCount()
 
@@ -376,6 +391,7 @@ class MessagingRepository @Inject constructor(
                 is ApiResult.NetworkError -> CryptoResult.Failure("peer_keys_unavailable")
             }
 
+            val isViewingSender = activeChatPeer == frame.from
             val messageEntity = when (envelopeResult) {
                 is CryptoResult.Success -> {
                     val env = envelopeResult.value
@@ -400,7 +416,7 @@ class MessagingRepository @Inject constructor(
                             MessageEntity.BLOB_NONE
                         },
                         timestamp = if (frame.ts > 0L) frame.ts else System.currentTimeMillis(),
-                        isRead = false,
+                        isRead = isViewingSender,
                     )
                 }
                 is CryptoResult.Failure -> {
@@ -415,7 +431,7 @@ class MessagingRepository @Inject constructor(
                         blobState = MessageEntity.BLOB_NONE,
                         errorCode = envelopeResult.reason,
                         timestamp = if (frame.ts > 0L) frame.ts else System.currentTimeMillis(),
-                        isRead = false,
+                        isRead = isViewingSender,
                     )
                 }
             }

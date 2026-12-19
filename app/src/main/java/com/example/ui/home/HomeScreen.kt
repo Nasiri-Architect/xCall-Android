@@ -1,10 +1,16 @@
 // app/src/main/java/com/example/ui/home/HomeScreen.kt
 package com.example.ui.home
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +42,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -64,7 +71,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,6 +117,29 @@ fun HomeScreen(
     var selectedSection by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ContactEntity?>(null) }
+    var askedNotifOnce by rememberSaveable { mutableStateOf(false) }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasNotifPermission = granted
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && !askedNotifOnce) {
+            askedNotifOnce = true
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(state.statusBanner) {
         state.statusBanner?.let { msg ->
@@ -160,6 +192,18 @@ fun HomeScreen(
                 )
             }
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                item {
+                    NotificationsPromptCard(
+                        hint = strings.notifPermissionHint,
+                        buttonLabel = strings.enableNotifications,
+                        onAllow = {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                    )
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -205,10 +249,16 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        items(state.contacts, key = { it.code }) { contact ->
+                        val orderedContacts = state.contacts.sortedWith(
+                            compareByDescending<ContactEntity> { (state.unreadCountsByPeer[it.code] ?: 0) > 0 }
+                                .thenByDescending { state.lastMessagesByPeer[it.code]?.timestamp ?: 0L }
+                                .thenByDescending { it.isOnline },
+                        )
+                        items(orderedContacts, key = { it.code }) { contact ->
                             ContactRowCard(
                                 contact = contact,
                                 lastMessage = state.lastMessagesByPeer[contact.code],
+                                unreadCount = state.unreadCountsByPeer[contact.code] ?: 0,
                                 onOpenChat = { onOpenChat(contact.code, false) },
                                 onCall = { onInitiateCall(contact.code) },
                                 onRename = { renameTarget = contact },
@@ -497,9 +547,51 @@ private fun MyIdentityCodeCard(
 }
 
 @Composable
+private fun NotificationsPromptCard(
+    hint: String,
+    buttonLabel: String,
+    onAllow: () -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onAllow,
+                modifier = Modifier.testTag("enable_notifications_button"),
+            ) {
+                Text(buttonLabel, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ContactRowCard(
     contact: ContactEntity,
     lastMessage: MessageEntity?,
+    unreadCount: Int,
     onOpenChat: () -> Unit,
     onCall: () -> Unit,
     onRename: () -> Unit,
@@ -509,6 +601,7 @@ private fun ContactRowCard(
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
     var menuExpanded by remember { mutableStateOf(false) }
+    val hasUnread = unreadCount > 0
 
     Card(
         modifier = Modifier
@@ -516,8 +609,17 @@ private fun ContactRowCard(
             .clickable(onClick = onOpenChat)
             .testTag("contact_card_${contact.code}"),
         shape = RoundedCornerShape(22.dp),
+        border = if (hasUnread) {
+            BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            containerColor = if (hasUnread) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            },
         ),
     ) {
         Row(
@@ -531,13 +633,24 @@ private fun ContactRowCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(
+                            if (hasUnread) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = contact.displayName.take(2),
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
+                        color = if (hasUnread) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
                     )
                 }
                 Box(
@@ -554,13 +667,18 @@ private fun ContactRowCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         text = contact.displayName,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (!contact.localAlias.isNullOrBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -568,6 +686,22 @@ private fun ContactRowCard(
                                 text = contact.code,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (hasUnread) {
+                        val badgeLabel = if (unreadCount > 99) "99+" else FormatUtils.localizeDigits(unreadCount.toString(), language)
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("unread_badge_${contact.code}"),
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -583,7 +717,12 @@ private fun ContactRowCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (hasUnread) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

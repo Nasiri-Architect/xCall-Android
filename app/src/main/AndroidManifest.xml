@@ -57,10 +57,28 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.call.CallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.HamAva"
+            android:turnScreenOn="true" />
+
         <service
             android:name=".core.service.RelayConnectionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".core.call.CallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
+        <receiver
+            android:name=".core.call.CallActionReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".core.service.BootReceiver"

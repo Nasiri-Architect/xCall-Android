@@ -34,6 +34,8 @@ data class HomeUiState(
     val incomingRequests: List<ContactRequestEntity> = emptyList(),
     val outgoingRequests: List<ContactRequestEntity> = emptyList(),
     val lastMessagesByPeer: Map<String, MessageEntity> = emptyMap(),
+    val unreadCountsByPeer: Map<String, Int> = emptyMap(),
+    val totalUnreadCount: Int = 0,
     val recentCalls: List<CallLogEntity> = emptyList(),
     val pendingOutboxCount: Int = 0,
     val isRefreshing: Boolean = false,
@@ -61,6 +63,7 @@ class HomeViewModel @Inject constructor(
         contactsRepository.observeIncomingRequests(),
         contactsRepository.observeOutgoingRequests(),
         messagingRepository.observeLastMessagesPerPeer(),
+        messagingRepository.observeUnreadCountsPerPeer(),
         callHistoryRepository.observeAllCalls(),
         messagingRepository.observePendingOutboxCount(),
         _isRefreshing,
@@ -80,10 +83,12 @@ class HomeViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val lastMsgs = values[6] as List<MessageEntity>
         @Suppress("UNCHECKED_CAST")
-        val calls = values[7] as List<CallLogEntity>
-        val pendingCount = values[8] as Int
-        val refreshing = values[9] as Boolean
-        val banner = values[10] as String?
+        val unreadMap = values[7] as Map<String, Int>
+        @Suppress("UNCHECKED_CAST")
+        val calls = values[8] as List<CallLogEntity>
+        val pendingCount = values[9] as Int
+        val refreshing = values[10] as Boolean
+        val banner = values[11] as String?
 
         HomeUiState(
             myCode = identity?.code.orEmpty(),
@@ -93,6 +98,8 @@ class HomeViewModel @Inject constructor(
             incomingRequests = incoming,
             outgoingRequests = outgoing,
             lastMessagesByPeer = lastMsgs.associateBy { it.peerCode },
+            unreadCountsByPeer = unreadMap,
+            totalUnreadCount = unreadMap.values.sum(),
             recentCalls = calls.take(30),
             pendingOutboxCount = pendingCount,
             isRefreshing = refreshing,

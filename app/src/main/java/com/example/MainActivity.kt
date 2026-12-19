@@ -1,12 +1,16 @@
 // app/src/main/java/com/example/MainActivity.kt
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -14,14 +18,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.call.CallSessionManager
 import com.example.core.crypto.SecureIdentityStore
 import com.example.core.data.prefs.AppPreferences
 import com.example.core.data.prefs.AppSettings
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.repository.CallHistoryRepository
+import com.example.core.data.repository.MessagingRepository
 import com.example.core.service.NotificationHelper
 import com.example.core.service.RelayConnectionService
+import com.example.ui.call.CallActivity
 import com.example.ui.navigation.HamAvaApp
 import com.example.ui.theme.HamAvaTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -39,9 +47,16 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var callHistoryRepository: CallHistoryRepository
 
+    @Inject
+    lateinit var messagingRepository: MessagingRepository
+
+    @Inject
+    lateinit var callSessionManager: CallSessionManager
+
     private var pendingChatPeer by mutableStateOf<String?>(null)
+    private var pendingChatStartVoice by mutableStateOf(false)
     private var openVoicemailRequest by mutableStateOf(false)
-    private var pendingCallDialogPeer by mutableStateOf<String?>(null)
+    private var pendingCallTargetPeer by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +75,19 @@ class MainActivity : ComponentActivity() {
             val identity by identityStore.identityFlow.collectAsStateWithLifecycle()
             val unreadMissed by callHistoryRepository.observeUnreadMissedCount()
                 .collectAsStateWithLifecycle(initialValue = 0)
+            val totalUnreadMessages by messagingRepository.observeTotalUnreadCount()
+                .collectAsStateWithLifecycle(initialValue = 0)
+            val activeCallState by callSessionManager.uiState.collectAsStateWithLifecycle()
+
+            val micPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                val target = pendingCallTargetPeer
+                pendingCallTargetPeer = null
+                if (granted && !target.isNullOrBlank()) {
+                    callSessionManager.startOutgoingCall(target)
+                }
+            }
 
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -90,20 +118,38 @@ class MainActivity : ComponentActivity() {
                 HamAvaApp(
                     isRegistered = identity != null,
                     unreadMissedCount = unreadMissed,
+                    totalUnreadMessages = totalUnreadMessages,
+                    activeCallState = activeCallState,
                     pendingChatPeer = pendingChatPeer,
+                    pendingChatStartVoice = pendingChatStartVoice,
                     openVoicemailRequest = openVoicemailRequest,
                     onConsumeDeepLinks = {
                         pendingChatPeer = null
+                        pendingChatStartVoice = false
                         openVoicemailRequest = false
                     },
                     onRegistered = {
                         RelayConnectionService.start(applicationContext)
                     },
                     onInitiateCall = { peerCode ->
-                        pendingCallDialogPeer = peerCode
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasMic) {
+                            callSessionManager.startOutgoingCall(peerCode)
+                        } else {
+                            pendingCallTargetPeer = peerCode
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     },
-                    pendingStageFourCallPeer = pendingCallDialogPeer,
-                    onDismissStageFourCallNotice = { pendingCallDialogPeer = null },
+                    onOpenActiveCall = {
+                        startActivity(
+                            Intent(this@MainActivity, CallActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            },
+                        )
+                    },
                 )
             }
         }
@@ -119,6 +165,7 @@ class MainActivity : ComponentActivity() {
         val chatPeer = intent.getStringExtra(NotificationHelper.EXTRA_NAVIGATE_CHAT_PEER)
         if (!chatPeer.isNullOrBlank()) {
             pendingChatPeer = chatPeer
+            pendingChatStartVoice = intent.getBooleanExtra(NotificationHelper.EXTRA_START_VOICE, false)
         }
         if (intent.getBooleanExtra(NotificationHelper.EXTRA_NAVIGATE_VOICEMAIL, false)) {
             openVoicemailRequest = true

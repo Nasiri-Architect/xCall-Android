@@ -103,6 +103,16 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE peer_code = :peerCode AND direction = 'incoming' AND is_read = 0")
     fun observeUnreadCountForPeer(peerCode: String): Flow<Int>
 
+    @Query(
+        """
+        SELECT peer_code AS peerCode, COUNT(*) AS unreadCount
+        FROM messages
+        WHERE direction = 'incoming' AND is_read = 0
+        GROUP BY peer_code
+        """,
+    )
+    fun observeUnreadCountsPerPeer(): Flow<List<PeerUnreadCount>>
+
     @Query("SELECT * FROM messages WHERE local_id = :localId LIMIT 1")
     suspend fun getByLocalId(localId: Long): MessageEntity?
 
