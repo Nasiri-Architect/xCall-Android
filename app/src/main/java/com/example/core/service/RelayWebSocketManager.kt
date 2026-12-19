@@ -117,7 +117,6 @@ class RelayWebSocketManager @Inject constructor(
         activeSocket?.close(NORMAL_CLOSE_CODE, "service_stopped")
         activeSocket = null
         wsSession.updateState(WsConnectionState.Disconnected)
-        notificationHelper.updateServiceNotification(WsConnectionState.Disconnected)
     }
 
     fun forceReconnect() {
@@ -140,7 +139,6 @@ class RelayWebSocketManager @Inject constructor(
         val wsUrl = ServerUrlValidator.toWebSocketUrl(identityStore.getServerBaseUrl()) ?: return
 
         wsSession.updateState(WsConnectionState.Connecting)
-        notificationHelper.updateServiceNotification(WsConnectionState.Connecting)
 
         val request = Request.Builder()
             .url(wsUrl)
@@ -154,7 +152,6 @@ class RelayWebSocketManager @Inject constructor(
                 reconnectAttempt.set(0)
                 reconnectJob?.cancel()
                 wsSession.updateState(WsConnectionState.Connected)
-                notificationHelper.updateServiceNotification(WsConnectionState.Connected)
                 startPingLoop()
                 scope.launch {
                     messagingRepository.flushPendingAcksAndOutbox()
@@ -191,7 +188,6 @@ class RelayWebSocketManager @Inject constructor(
         activeSocket = null
         if (!isRunning.get()) {
             wsSession.updateState(WsConnectionState.Disconnected)
-            notificationHelper.updateServiceNotification(WsConnectionState.Disconnected)
             return
         }
         scheduleReconnect(immediate = false)
@@ -212,7 +208,6 @@ class RelayWebSocketManager @Inject constructor(
 
         val state = WsConnectionState.Reconnecting(attempt = attempt, nextRetryMs = delayMs)
         wsSession.updateState(state)
-        notificationHelper.updateServiceNotification(state)
 
         reconnectJob = scope.launch {
             delay(delayMs)

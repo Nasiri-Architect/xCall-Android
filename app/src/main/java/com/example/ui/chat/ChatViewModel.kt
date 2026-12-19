@@ -189,9 +189,62 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun openMessageFile(context: Context, message: MessageEntity) {
-        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() } ?: return
-        MediaStorageHelper.openFileExternally(context, file, message.mimeType)
+    fun openMessageFile(
+        context: Context,
+        message: MessageEntity,
+        forceChooserAllTypes: Boolean = false,
+        failedMessage: String = "Could not open file.",
+        missingMessage: String = "File is missing.",
+    ) {
+        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        if (file == null) {
+            if (!message.blobId.isNullOrBlank()) {
+                downloadBlob(
+                    localId = message.localId,
+                    autoPlayAfter = message.kind == MessageEntity.KIND_VOICE,
+                    autoOpenContext = if (message.kind == MessageEntity.KIND_FILE) context else null,
+                    autoOpenDisplayName = message.fileName,
+                    autoOpenMimeType = message.mimeType,
+                    forceChooserAllTypes = forceChooserAllTypes,
+                    failedMessage = failedMessage,
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(errorMessage = missingMessage)
+            }
+            return
+        }
+        val res = MediaStorageHelper.openFileExternally(
+            context = context,
+            file = file,
+            displayName = message.fileName ?: file.name,
+            mimeType = message.mimeType,
+            forceChooserAllTypes = forceChooserAllTypes,
+        )
+        res.onFailure {
+            _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+        }
+    }
+
+    fun shareMessageFile(
+        context: Context,
+        message: MessageEntity,
+        failedMessage: String = "Could not share file.",
+        missingMessage: String = "File is missing.",
+    ) {
+        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        if (file == null) {
+            _uiState.value = _uiState.value.copy(errorMessage = missingMessage)
+            return
+        }
+        val res = MediaStorageHelper.shareFileExternally(
+            context = context,
+            file = file,
+            displayName = message.fileName ?: file.name,
+            mimeType = message.mimeType ?: if (message.kind == MessageEntity.KIND_VOICE) "audio/ogg" else null,
+        )
+        res.onFailure {
+            _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+        }
     }
 
     fun startVoiceRecording(locked: Boolean = false) {
@@ -263,7 +316,15 @@ class ChatViewModel @Inject constructor(
         downloadBlob(message.localId, autoPlayAfter = true)
     }
 
-    fun downloadBlob(localId: Long, autoPlayAfter: Boolean = false) {
+    fun downloadBlob(
+        localId: Long,
+        autoPlayAfter: Boolean = false,
+        autoOpenContext: Context? = null,
+        autoOpenDisplayName: String? = null,
+        autoOpenMimeType: String? = null,
+        forceChooserAllTypes: Boolean = false,
+        failedMessage: String = "Could not open file.",
+    ) {
         if (_uiState.value.downloadingMessageIds.contains(localId)) return
         _uiState.value = _uiState.value.copy(
             downloadingMessageIds = _uiState.value.downloadingMessageIds + localId,
@@ -271,8 +332,19 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             when (val res = messagingRepository.downloadAndDecryptBlob(localId)) {
                 is CryptoResult.Success -> {
-                    if (autoPlayAfter) {
-                        playerController.togglePlay("msg_$localId", res.value)
+                    when {
+                        autoPlayAfter -> playerController.togglePlay("msg_$localId", res.value)
+                        autoOpenContext != null -> {
+                            MediaStorageHelper.openFileExternally(
+                                context = autoOpenContext,
+                                file = res.value,
+                                displayName = autoOpenDisplayName ?: res.value.name,
+                                mimeType = autoOpenMimeType,
+                                forceChooserAllTypes = forceChooserAllTypes,
+                            ).onFailure {
+                                _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+                            }
+                        }
                     }
                 }
                 is CryptoResult.Failure -> {

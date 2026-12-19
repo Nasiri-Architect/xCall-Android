@@ -2,6 +2,21 @@
 
 All notable changes to **xMessenger** are documented in this file.
 
+## [0.7.1] - 2026-12-19
+- **Previous version:** `0.7.0`
+- **Category:** PATCH (Initial Permission Prompt, Silent Background Notification & Reliable File Opening/Menu)
+
+### Fixed
+- **Initial Runtime Permissions on First Launch:** Automatically requests `RECORD_AUDIO`, `CAMERA`, and (on Android 13+) `POST_NOTIFICATIONS` once on first app launch via a persisted DataStore flag (`initialPermissionsRequested`). Broad storage permissions are intentionally omitted because media picking and saving use Android's zero-permission Photo Picker, Storage Access Framework, and `MediaStore` (Google Play policy compliant on Android 10+).
+- **Removed `"xMessenger is connected"` Notification:** Migrated the background relay service channel from legacy `hamava_relay_service` (`IMPORTANCE_LOW`, deleted automatically on startup) to a silent `IMPORTANCE_MIN` channel (`xmessenger_bg_silent_v2`) with `VISIBILITY_SECRET` and `FOREGROUND_SERVICE_DEFERRED`, and removed WebSocket state updates that showed `"Connected"` / `"Connecting..."` / `"Offline"`. Notifications now alert users only for incoming messages, incoming/missed calls, and contact requests.
+- **File Opening & Action Menu:**
+  - Tapping a non-image file in direct chats or groups now immediately downloads (if missing) and opens it instead of doing nothing or just opening the menu.
+  - Added MIME-type inference from filename extension (`MimeTypeMap`), cached copy with the original filename/extension under `cacheDir/shared_open`, `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` on the chooser Intent, automatic `"*/*"` chooser fallback (`Open with...`) when no default app handles the file type, and explicit error snackbars instead of silently swallowing failures.
+  - Added a visible `MoreVert` menu button on file bubbles (`Open / View`, `Open with...`, `Share`, `Save to device`, `Download`, `Edit`, `Delete completely`).
+
+### Changed
+- Bumped `versionCode = 8`, `versionName = "0.7.1"`.
+
 ## [0.7.0] - 2026-12-19
 - **Previous version:** `0.6.0`
 - **Category:** MINOR (Live WebRTC Video Calling, Quality Presets & Mid-Call Voice-to-Video Upgrade)

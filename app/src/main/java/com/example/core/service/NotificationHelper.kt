@@ -28,13 +28,19 @@ class NotificationHelper @Inject constructor(
     }
 
     fun ensureChannels() {
+        // Remove the legacy IMPORTANCE_LOW channel so existing installs stop showing "Connected" alerts.
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_RELAY_SERVICE) }
+
         val serviceChannel = NotificationChannel(
             CHANNEL_RELAY_SERVICE,
-            "xMessenger Connection",
-            NotificationManager.IMPORTANCE_LOW,
+            "Background sync",
+            NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Keeps xMessenger ready to receive private calls and messages"
+            description = "Silent background channel for real-time delivery"
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
         }
 
         val messageSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -97,14 +103,7 @@ class NotificationHelper @Inject constructor(
         )
     }
 
-    fun buildServiceNotification(state: WsConnectionState): Notification {
-        val statusText = when (state) {
-            WsConnectionState.Connected -> "Connected"
-            WsConnectionState.Connecting -> "Connecting..."
-            is WsConnectionState.Reconnecting -> "Reconnecting (${state.attempt})"
-            WsConnectionState.Disconnected -> "Offline"
-        }
-
+    fun buildServiceNotification(@Suppress("UNUSED_PARAMETER") state: WsConnectionState): Notification {
         val openIntent = PendingIntent.getActivity(
             context,
             REQ_OPEN_APP,
@@ -117,20 +116,15 @@ class NotificationHelper @Inject constructor(
         return NotificationCompat.Builder(context, CHANNEL_RELAY_SERVICE)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openIntent)
             .build()
-    }
-
-    fun updateServiceNotification(state: WsConnectionState) {
-        ensureChannels()
-        runCatching {
-            manager.notify(NOTIFICATION_ID_SERVICE, buildServiceNotification(state))
-        }
     }
 
     fun showIncomingMessageNotification(
@@ -386,7 +380,8 @@ class NotificationHelper @Inject constructor(
     }
 
     companion object {
-        const val CHANNEL_RELAY_SERVICE = "hamava_relay_service"
+        private const val LEGACY_CHANNEL_RELAY_SERVICE = "hamava_relay_service"
+        const val CHANNEL_RELAY_SERVICE = "xmessenger_bg_silent_v2"
         const val CHANNEL_MESSAGES = "xcall_messages_v2"
         const val CHANNEL_MISSED_CALLS = "hamava_missed_calls"
         const val CHANNEL_INCOMING_CALLS = "xcall_incoming_calls_v2"

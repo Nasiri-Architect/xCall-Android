@@ -126,6 +126,7 @@ data class AppSettings(
     val accentColor: AccentColorOption = AccentColorOption.TEAL,
     val language: AppLanguage = AppLanguage.EN,
     val batteryGuideSeen: Boolean = false,
+    val initialPermissionsRequested: Boolean = false,
 )
 
 @Singleton
@@ -154,6 +155,7 @@ class AppPreferences @Inject constructor(
                 ?.let { name -> AppLanguage.entries.firstOrNull { it.name == name } }
                 ?: AppLanguage.EN,
             batteryGuideSeen = prefs[KEY_BATTERY_GUIDE_SEEN] ?: false,
+            initialPermissionsRequested = prefs[KEY_INITIAL_PERMS_REQUESTED] ?: false,
         )
     }
 
@@ -189,6 +191,10 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_BATTERY_GUIDE_SEEN] = seen }
     }
 
+    suspend fun setInitialPermissionsRequested(requested: Boolean) {
+        dataStore.edit { it[KEY_INITIAL_PERMS_REQUESTED] = requested }
+    }
+
     companion object {
         private val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         private val KEY_AUTO_DOWNLOAD_VOICE = booleanPreferencesKey("auto_download_voice")
@@ -198,5 +204,6 @@ class AppPreferences @Inject constructor(
         private val KEY_ACCENT_COLOR = stringPreferencesKey("accent_color")
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_BATTERY_GUIDE_SEEN = booleanPreferencesKey("battery_guide_seen")
+        private val KEY_INITIAL_PERMS_REQUESTED = booleanPreferencesKey("initial_permissions_requested")
     }
 }

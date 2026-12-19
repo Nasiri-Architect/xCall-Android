@@ -49,10 +49,12 @@ import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -376,7 +378,23 @@ fun GroupChatScreen(
                     isDownloading = state.downloadingIds.contains(msg.localId),
                     playbackState = playbackState,
                     onPlayOrDownloadVoice = { viewModel.playOrDownloadVoice(msg) },
-                    onDownloadFile = { viewModel.downloadMedia(msg.localId) },
+                    onDownloadFile = {
+                        viewModel.downloadMedia(
+                            localId = msg.localId,
+                            autoOpenContext = if (msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") != true) context else null,
+                            autoOpenDisplayName = msg.fileName,
+                            autoOpenMimeType = msg.mimeType,
+                            failedMessage = strings.fileOpenFailedMsg,
+                        )
+                    },
+                    onOpenFile = {
+                        viewModel.openMessageFile(
+                            context = context,
+                            message = msg,
+                            failedMessage = strings.fileOpenFailedMsg,
+                            missingMessage = strings.fileMissingMsg,
+                        )
+                    },
                     onViewImage = { viewingImageMsg = msg },
                     onOpenMenu = { selectedMsg = msg },
                     onSeekVoice = { pos -> viewModel.seekVoice("gmsg_${msg.localId}", pos) },
@@ -391,6 +409,21 @@ fun GroupChatScreen(
         val isImage = msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") == true
         ModalBottomSheet(onDismissRequest = { selectedMsg = null }) {
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+                if (localFile == null && msg.kind == MessageEntity.KIND_FILE && !msg.blobId.isNullOrBlank()) {
+                    ListItem(
+                        headlineContent = { Text(strings.download) },
+                        leadingContent = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMsg = null
+                            viewModel.openMessageFile(
+                                context = context,
+                                message = msg,
+                                failedMessage = strings.fileOpenFailedMsg,
+                                missingMessage = strings.fileMissingMsg,
+                            )
+                        },
+                    )
+                }
                 if (localFile != null && msg.kind != MessageEntity.KIND_TEXT) {
                     ListItem(
                         headlineContent = { Text(if (msg.kind == MessageEntity.KIND_VOICE) strings.play else strings.openOrView) },
@@ -400,8 +433,42 @@ fun GroupChatScreen(
                             when {
                                 msg.kind == MessageEntity.KIND_VOICE -> viewModel.playOrDownloadVoice(msg)
                                 isImage -> viewingImageMsg = msg
-                                else -> viewModel.openMessageFile(context, msg)
+                                else -> viewModel.openMessageFile(
+                                    context = context,
+                                    message = msg,
+                                    failedMessage = strings.fileOpenFailedMsg,
+                                    missingMessage = strings.fileMissingMsg,
+                                )
                             }
+                        },
+                    )
+                    if (msg.kind == MessageEntity.KIND_FILE) {
+                        ListItem(
+                            headlineContent = { Text(strings.openWith) },
+                            leadingContent = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                selectedMsg = null
+                                viewModel.openMessageFile(
+                                    context = context,
+                                    message = msg,
+                                    forceChooserAllTypes = true,
+                                    failedMessage = strings.fileOpenFailedMsg,
+                                    missingMessage = strings.fileMissingMsg,
+                                )
+                            },
+                        )
+                    }
+                    ListItem(
+                        headlineContent = { Text(strings.shareFile) },
+                        leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMsg = null
+                            viewModel.shareMessageFile(
+                                context = context,
+                                message = msg,
+                                failedMessage = strings.fileOpenFailedMsg,
+                                missingMessage = strings.fileMissingMsg,
+                            )
                         },
                     )
                     ListItem(
@@ -512,7 +579,16 @@ fun GroupChatScreen(
             items = managed,
             onViewPhoto = { item -> showMediaManager = false; viewingImageMsg = state.messages.firstOrNull { it.localId == item.id } },
             onPlayVoice = { item -> showMediaManager = false; state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.playOrDownloadVoice(it) } },
-            onOpenFile = { item -> state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.openMessageFile(context, it) } },
+            onOpenFile = { item ->
+                state.messages.firstOrNull { it.localId == item.id }?.let {
+                    viewModel.openMessageFile(
+                        context = context,
+                        message = it,
+                        failedMessage = strings.fileOpenFailedMsg,
+                        missingMessage = strings.fileMissingMsg,
+                    )
+                }
+            },
             onDownload = { item -> viewModel.downloadMedia(item.id) },
             onSaveToStorage = { item -> state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.saveMediaToStorage(context, it, strings.savedToStorageMsg, strings.saveFailedMsg) } },
             onDeleteCompletely = { item ->
@@ -603,6 +679,7 @@ private fun GroupMessageBubble(
     playbackState: VoicePlaybackState,
     onPlayOrDownloadVoice: () -> Unit,
     onDownloadFile: () -> Unit,
+    onOpenFile: () -> Unit,
     onViewImage: () -> Unit,
     onOpenMenu: () -> Unit,
     onSeekVoice: (Long) -> Unit,
@@ -631,9 +708,17 @@ private fun GroupMessageBubble(
                 .clip(RoundedCornerShape(18.dp))
                 .combinedClickable(
                     onClick = {
-                        val isImage = message.kind == MessageEntity.KIND_FILE && message.mimeType?.startsWith("image/") == true
-                        val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
-                        if (isImage && hasFile && uploadFraction == null) onViewImage() else onOpenMenu()
+                        if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
+                            val isImage = message.mimeType?.startsWith("image/") == true
+                            val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
+                            when {
+                                isImage && hasFile -> onViewImage()
+                                hasFile -> onOpenFile()
+                                !isDownloading -> onDownloadFile()
+                            }
+                        } else {
+                            onOpenMenu()
+                        }
                     },
                     onLongClick = onOpenMenu,
                 ),
@@ -704,7 +789,7 @@ private fun GroupMessageBubble(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth().clickable(enabled = localFile == null && !isDownloading && uploadFraction == null, onClick = onDownloadFile),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 if (uploadFraction != null) {
                                     DonutUploadMiniProgress(progress = uploadFraction)
@@ -718,6 +803,18 @@ private fun GroupMessageBubble(
                                 if (localFile == null && uploadFraction == null) {
                                     if (isDownloading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                     else Icon(Icons.Rounded.Download, contentDescription = strings.download)
+                                }
+                                if (uploadFraction == null) {
+                                    IconButton(
+                                        onClick = onOpenMenu,
+                                        modifier = Modifier.testTag("group_file_menu_button_${message.localId}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = strings.fileActionsDesc,
+                                            tint = contentColor.copy(alpha = 0.75f),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -51,11 +51,13 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
@@ -413,7 +415,23 @@ fun ChatScreen(
                         isDownloading = state.downloadingMessageIds.contains(msg.localId),
                         playbackState = playbackState,
                         onPlayOrDownloadVoice = { viewModel.playOrDownloadVoice(msg) },
-                        onDownloadFile = { viewModel.downloadBlob(msg.localId) },
+                        onDownloadFile = {
+                            viewModel.downloadBlob(
+                                localId = msg.localId,
+                                autoOpenContext = if (msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") != true) context else null,
+                                autoOpenDisplayName = msg.fileName,
+                                autoOpenMimeType = msg.mimeType,
+                                failedMessage = strings.fileOpenFailedMsg,
+                            )
+                        },
+                        onOpenFile = {
+                            viewModel.openMessageFile(
+                                context = context,
+                                message = msg,
+                                failedMessage = strings.fileOpenFailedMsg,
+                                missingMessage = strings.fileMissingMsg,
+                            )
+                        },
                         onViewImage = { viewingImageMessage = msg },
                         onOpenMenu = { selectedMessageForMenu = msg },
                         onSeekVoice = { pos -> viewModel.seekVoice("msg_${msg.localId}", pos) },
@@ -436,6 +454,21 @@ fun ChatScreen(
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp),
             ) {
+                if (localFile == null && msg.kind == MessageEntity.KIND_FILE && !msg.blobId.isNullOrBlank()) {
+                    ListItem(
+                        headlineContent = { Text(strings.download) },
+                        leadingContent = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMessageForMenu = null
+                            viewModel.openMessageFile(
+                                context = context,
+                                message = msg,
+                                failedMessage = strings.fileOpenFailedMsg,
+                                missingMessage = strings.fileMissingMsg,
+                            )
+                        },
+                    )
+                }
                 if (localFile != null && msg.kind != MessageEntity.KIND_TEXT) {
                     ListItem(
                         headlineContent = {
@@ -452,8 +485,42 @@ fun ChatScreen(
                             when {
                                 msg.kind == MessageEntity.KIND_VOICE -> viewModel.playOrDownloadVoice(msg)
                                 isImage -> viewingImageMessage = msg
-                                else -> viewModel.openMessageFile(context, msg)
+                                else -> viewModel.openMessageFile(
+                                    context = context,
+                                    message = msg,
+                                    failedMessage = strings.fileOpenFailedMsg,
+                                    missingMessage = strings.fileMissingMsg,
+                                )
                             }
+                        },
+                    )
+                    if (msg.kind == MessageEntity.KIND_FILE) {
+                        ListItem(
+                            headlineContent = { Text(strings.openWith) },
+                            leadingContent = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            modifier = Modifier.clickable {
+                                selectedMessageForMenu = null
+                                viewModel.openMessageFile(
+                                    context = context,
+                                    message = msg,
+                                    forceChooserAllTypes = true,
+                                    failedMessage = strings.fileOpenFailedMsg,
+                                    missingMessage = strings.fileMissingMsg,
+                                )
+                            },
+                        )
+                    }
+                    ListItem(
+                        headlineContent = { Text(strings.shareFile) },
+                        leadingContent = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            selectedMessageForMenu = null
+                            viewModel.shareMessageFile(
+                                context = context,
+                                message = msg,
+                                failedMessage = strings.fileOpenFailedMsg,
+                                missingMessage = strings.fileMissingMsg,
+                            )
                         },
                     )
                     ListItem(
@@ -614,7 +681,14 @@ fun ChatScreen(
                 state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.playOrDownloadVoice(it) }
             },
             onOpenFile = { item ->
-                state.messages.firstOrNull { it.localId == item.id }?.let { viewModel.openMessageFile(context, it) }
+                state.messages.firstOrNull { it.localId == item.id }?.let {
+                    viewModel.openMessageFile(
+                        context = context,
+                        message = it,
+                        failedMessage = strings.fileOpenFailedMsg,
+                        missingMessage = strings.fileMissingMsg,
+                    )
+                }
             },
             onDownload = { item -> viewModel.downloadBlob(item.id) },
             onSaveToStorage = { item ->
@@ -664,6 +738,7 @@ private fun ChatMessageBubble(
     playbackState: VoicePlaybackState,
     onPlayOrDownloadVoice: () -> Unit,
     onDownloadFile: () -> Unit,
+    onOpenFile: () -> Unit,
     onViewImage: () -> Unit,
     onOpenMenu: () -> Unit,
     onSeekVoice: (Long) -> Unit,
@@ -696,10 +771,14 @@ private fun ChatMessageBubble(
                 .clip(RoundedCornerShape(18.dp))
                 .combinedClickable(
                     onClick = {
-                        val isImage = message.kind == MessageEntity.KIND_FILE && message.mimeType?.startsWith("image/") == true
-                        val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
-                        if (isImage && hasFile && uploadFraction == null) {
-                            onViewImage()
+                        if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
+                            val isImage = message.mimeType?.startsWith("image/") == true
+                            val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
+                            when {
+                                isImage && hasFile -> onViewImage()
+                                hasFile -> onOpenFile()
+                                !isDownloading -> onDownloadFile()
+                            }
                         } else {
                             onOpenMenu()
                         }
@@ -819,9 +898,7 @@ private fun ChatMessageBubble(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = localFile == null && !isDownloading && uploadFraction == null, onClick = onDownloadFile),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 if (uploadFraction != null) {
                                     DonutUploadMiniProgress(progress = uploadFraction)
@@ -850,6 +927,18 @@ private fun ChatMessageBubble(
                                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                     } else {
                                         Icon(Icons.Rounded.Download, contentDescription = strings.download)
+                                    }
+                                }
+                                if (uploadFraction == null) {
+                                    IconButton(
+                                        onClick = onOpenMenu,
+                                        modifier = Modifier.testTag("file_menu_button_${message.localId}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = strings.fileActionsDesc,
+                                            tint = contentColor.copy(alpha = 0.75f),
+                                        )
                                     }
                                 }
                             }

@@ -184,13 +184,34 @@ class GroupViewModel @Inject constructor(
         downloadMedia(message.localId, autoPlay = true)
     }
 
-    fun downloadMedia(localId: Long, autoPlay: Boolean = false) {
+    fun downloadMedia(
+        localId: Long,
+        autoPlay: Boolean = false,
+        autoOpenContext: Context? = null,
+        autoOpenDisplayName: String? = null,
+        autoOpenMimeType: String? = null,
+        forceChooserAllTypes: Boolean = false,
+        failedMessage: String = "Could not open file.",
+    ) {
         if (_uiState.value.downloadingIds.contains(localId)) return
         _uiState.value = _uiState.value.copy(downloadingIds = _uiState.value.downloadingIds + localId)
         viewModelScope.launch {
             val res = socialRepository.downloadGroupMessageMedia(localId)
             res.onSuccess { file ->
-                if (autoPlay) playerController.togglePlay("gmsg_$localId", file)
+                when {
+                    autoPlay -> playerController.togglePlay("gmsg_$localId", file)
+                    autoOpenContext != null -> {
+                        MediaStorageHelper.openFileExternally(
+                            context = autoOpenContext,
+                            file = file,
+                            displayName = autoOpenDisplayName ?: file.name,
+                            mimeType = autoOpenMimeType,
+                            forceChooserAllTypes = forceChooserAllTypes,
+                        ).onFailure {
+                            _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+                        }
+                    }
+                }
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(errorMessage = err.message)
             }
@@ -260,9 +281,60 @@ class GroupViewModel @Inject constructor(
         }
     }
 
-    fun openMessageFile(context: Context, message: GroupMessageEntity) {
-        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() } ?: return
-        MediaStorageHelper.openFileExternally(context, file, message.mimeType)
+    fun openMessageFile(
+        context: Context,
+        message: GroupMessageEntity,
+        forceChooserAllTypes: Boolean = false,
+        failedMessage: String = "Could not open file.",
+        missingMessage: String = "File is missing.",
+    ) {
+        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        if (file == null) {
+            if (!message.blobId.isNullOrBlank()) {
+                downloadMedia(
+                    localId = message.localId,
+                    autoPlay = message.kind == MessageEntity.KIND_VOICE,
+                    autoOpenContext = if (message.kind == MessageEntity.KIND_FILE) context else null,
+                    autoOpenDisplayName = message.fileName,
+                    autoOpenMimeType = message.mimeType,
+                    forceChooserAllTypes = forceChooserAllTypes,
+                    failedMessage = failedMessage,
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(errorMessage = missingMessage)
+            }
+            return
+        }
+        MediaStorageHelper.openFileExternally(
+            context = context,
+            file = file,
+            displayName = message.fileName ?: file.name,
+            mimeType = message.mimeType,
+            forceChooserAllTypes = forceChooserAllTypes,
+        ).onFailure {
+            _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+        }
+    }
+
+    fun shareMessageFile(
+        context: Context,
+        message: GroupMessageEntity,
+        failedMessage: String = "Could not share file.",
+        missingMessage: String = "File is missing.",
+    ) {
+        val file = message.localFilePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        if (file == null) {
+            _uiState.value = _uiState.value.copy(errorMessage = missingMessage)
+            return
+        }
+        MediaStorageHelper.shareFileExternally(
+            context = context,
+            file = file,
+            displayName = message.fileName ?: file.name,
+            mimeType = message.mimeType ?: if (message.kind == MessageEntity.KIND_VOICE) "audio/ogg" else null,
+        ).onFailure {
+            _uiState.value = _uiState.value.copy(errorMessage = failedMessage)
+        }
     }
 
     fun seekVoice(key: String, positionMs: Long) {

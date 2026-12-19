@@ -1,18 +1,24 @@
 // app/src/main/java/com/example/core/util/MediaStorageHelper.kt
 package com.example.core.util
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.Locale
 
 /**
- * Handles zero-permission MediaStore exports (Android 10+), external file viewing
- * via FileProvider, and best-effort secure zero-overwrite deletion of local files.
+ * Handles zero-permission MediaStore exports (Android 10+), reliable external file
+ * viewing/sharing via FileProvider with MIME inference and wildcard chooser fallback,
+ * and best-effort secure zero-overwrite deletion of local files.
  */
 object MediaStorageHelper {
 
@@ -44,6 +50,28 @@ object MediaStorageHelper {
     }
 
     /**
+     * Infers a usable MIME type from the provided value or filename extension.
+     */
+    fun resolveMimeType(displayName: String?, providedMime: String?): String {
+        val cleaned = providedMime?.trim()?.lowercase(Locale.US)
+        if (!cleaned.isNullOrBlank() && cleaned != "application/octet-stream" && cleaned != "*/*") {
+            return cleaned
+        }
+        val ext = displayName
+            ?.substringAfterLast('.', missingDelimiterValue = "")
+            ?.trim()
+            ?.lowercase(Locale.US)
+            .orEmpty()
+        if (ext.isNotEmpty()) {
+            val inferred = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            if (!inferred.isNullOrBlank()) {
+                return inferred
+            }
+        }
+        return "*/*"
+    }
+
+    /**
      * Saves a local decrypted file to shared device storage using MediaStore
      * without requiring broad storage permissions (API 29+).
      */
@@ -54,9 +82,9 @@ object MediaStorageHelper {
         mimeType: String?,
     ): Result<String> = runCatching {
         require(sourceFile.exists() && sourceFile.length() > 0L) { "file_missing" }
-        val resolvedMime = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
-        val cleanName = displayName.ifBlank { sourceFile.name }
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val cleanName = sanitizeDisplayName(displayName.ifBlank { sourceFile.name })
+        val resolved = resolveMimeType(cleanName, mimeType)
+        val resolvedMime = if (resolved == "*/*") "application/octet-stream" else resolved
 
         val (collection, relativePath) = when {
             resolvedMime.startsWith("image/") -> {
@@ -106,25 +134,107 @@ object MediaStorageHelper {
         }
     }
 
+    /**
+     * Opens a local decrypted file in an external app via FileProvider.
+     * Falls back to a wildcard chooser if the specific MIME type has no matching viewer.
+     */
     fun openFileExternally(
         context: Context,
         file: File,
-        mimeType: String?,
-    ): Boolean = runCatching {
-        if (!file.exists()) return false
+        displayName: String? = null,
+        mimeType: String? = null,
+        forceChooserAllTypes: Boolean = false,
+    ): Result<Unit> = runCatching {
+        if (!file.exists() || file.length() <= 0L) {
+            throw IllegalStateException("file_missing")
+        }
+        val title = sanitizeDisplayName(displayName?.takeIf { it.isNotBlank() } ?: file.name)
+        val shareableFile = prepareShareableFile(context, file, title)
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
-            file,
+            shareableFile,
         )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType?.takeIf { it.isNotBlank() } ?: "*/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(Intent.createChooser(intent, file.name))
-        true
-    }.getOrDefault(false)
+        val resolvedMime = if (forceChooserAllTypes) "*/*" else resolveMimeType(title, mimeType)
 
+        fun launchViewChooser(type: String) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                clipData = ClipData.newRawUri(title, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(viewIntent, title).apply {
+                clipData = ClipData.newRawUri(title, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+
+        try {
+            launchViewChooser(resolvedMime)
+        } catch (firstErr: ActivityNotFoundException) {
+            if (resolvedMime != "*/*") {
+                launchViewChooser("*/*")
+            } else {
+                throw firstErr
+            }
+        }
+    }
+
+    /**
+     * Shares a local decrypted file via Android's share sheet using FileProvider.
+     */
+    fun shareFileExternally(
+        context: Context,
+        file: File,
+        displayName: String? = null,
+        mimeType: String? = null,
+    ): Result<Unit> = runCatching {
+        if (!file.exists() || file.length() <= 0L) {
+            throw IllegalStateException("file_missing")
+        }
+        val title = sanitizeDisplayName(displayName?.takeIf { it.isNotBlank() } ?: file.name)
+        val shareableFile = prepareShareableFile(context, file, title)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            shareableFile,
+        )
+        val resolvedMime = resolveMimeType(title, mimeType)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = resolvedMime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(sendIntent, title).apply {
+            clipData = ClipData.newRawUri(title, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    private fun prepareShareableFile(context: Context, sourceFile: File, cleanName: String): File {
+        if (sourceFile.name == cleanName) return sourceFile
+        return runCatching {
+            val dir = File(context.cacheDir, SHARED_OPEN_DIR).apply { mkdirs() }
+            val dest = File(dir, cleanName)
+            sourceFile.inputStream().use { input ->
+                dest.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = ZERO_BUFFER_SIZE)
+                }
+            }
+            dest
+        }.getOrDefault(sourceFile)
+    }
+
+    private fun sanitizeDisplayName(raw: String): String =
+        raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "file" }
+
+    private const val SHARED_OPEN_DIR = "shared_open"
     private const val ZERO_BUFFER_SIZE = 32 * 1024
 }
