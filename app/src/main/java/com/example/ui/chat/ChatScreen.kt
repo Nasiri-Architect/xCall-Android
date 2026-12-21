@@ -109,10 +109,12 @@ import com.example.core.util.FormatUtils
 import com.example.core.util.MediaStorageHelper
 import com.example.ui.components.DonutUploadMiniProgress
 import com.example.ui.components.DonutUploadProgressOverlay
+import com.example.ui.components.FullScreenAvatarDialog
 import com.example.ui.components.FullScreenImageViewerDialog
 import com.example.ui.components.HoldToRecordMicButton
 import com.example.ui.components.ManagedMediaItem
 import com.example.ui.components.MediaManagerSheet
+import com.example.ui.components.UserAvatar
 import com.example.ui.components.VoiceRecordingStatusBar
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
@@ -234,12 +236,41 @@ fun ChatScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(peerTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text(
-                            text = peerSubtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (state.peerContact?.isOnline == true) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+                    val avatarPath = state.peerContact?.remoteAvatarPath
+                    val hasPeerAvatar = !avatarPath.isNullOrBlank() && File(avatarPath).exists()
+                    var showPeerAvatar by remember(avatarPath) { mutableStateOf(false) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        UserAvatar(
+                            avatarPath = avatarPath,
+                            label = peerTitle,
+                            size = 38.dp,
+                            isOnline = state.peerContact?.isOnline,
+                            onClick = if (hasPeerAvatar) ({ showPeerAvatar = true }) else null,
+                            modifier = Modifier.testTag("chat_peer_avatar"),
+                        )
+                        Column {
+                            Text(
+                                text = peerTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = peerSubtitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (state.peerContact?.isOnline == true) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (showPeerAvatar && hasPeerAvatar && avatarPath != null) {
+                        FullScreenAvatarDialog(
+                            avatarPath = avatarPath,
+                            title = peerTitle,
+                            closeContentDescription = strings.close,
+                            onDismiss = { showPeerAvatar = false },
                         )
                     }
                 },

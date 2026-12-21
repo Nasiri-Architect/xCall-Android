@@ -28,20 +28,10 @@ class NotificationHelper @Inject constructor(
     }
 
     fun ensureChannels() {
-        // Remove the legacy IMPORTANCE_LOW channel so existing installs stop showing "Connected" alerts.
+        // Remove legacy and silent idle channels so no empty "xMessenger" notification sits in the shade.
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_RELAY_SERVICE) }
-
-        val serviceChannel = NotificationChannel(
-            CHANNEL_RELAY_SERVICE,
-            "Background sync",
-            NotificationManager.IMPORTANCE_MIN,
-        ).apply {
-            description = "Silent background channel for real-time delivery"
-            setShowBadge(false)
-            setSound(null, null)
-            enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_SECRET
-        }
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_BG_SILENT) }
+        runCatching { manager.cancel(NOTIFICATION_ID_SERVICE) }
 
         val messageSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val messageSoundAttrs = AudioAttributes.Builder()
@@ -99,8 +89,12 @@ class NotificationHelper @Inject constructor(
         }
 
         manager.createNotificationChannels(
-            listOf(serviceChannel, messagesChannel, missedChannel, incomingCallChannel, activeCallChannel),
+            listOf(messagesChannel, missedChannel, incomingCallChannel, activeCallChannel),
         )
+    }
+
+    fun cancelServiceNotification() {
+        runCatching { manager.cancel(NOTIFICATION_ID_SERVICE) }
     }
 
     fun buildServiceNotification(@Suppress("UNUSED_PARAMETER") state: WsConnectionState): Notification {
@@ -113,16 +107,13 @@ class NotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return NotificationCompat.Builder(context, CHANNEL_RELAY_SERVICE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        return NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(context.getString(R.string.app_name))
-            .setOngoing(true)
+            .setOngoing(false)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openIntent)
             .build()
     }
@@ -147,7 +138,7 @@ class NotificationHelper @Inject constructor(
 
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(peerDisplayName)
             .setContentText(preview)
             .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
@@ -203,7 +194,7 @@ class NotificationHelper @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MISSED_CALLS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -240,7 +231,7 @@ class NotificationHelper @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MISSED_CALLS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
@@ -302,7 +293,7 @@ class NotificationHelper @Inject constructor(
         val declineLabel = if (language == AppLanguage.FA) "رد" else "Decline"
 
         return NotificationCompat.Builder(context, CHANNEL_INCOMING_CALLS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -355,7 +346,7 @@ class NotificationHelper @Inject constructor(
         val endLabel = if (language == AppLanguage.FA) "پایان تماس" else "Hang up"
 
         return NotificationCompat.Builder(context, CHANNEL_ACTIVE_CALL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_xmessenger)
             .setContentTitle(peerDisplayName)
             .setContentText(statusLabel)
             .setOngoing(true)
@@ -381,7 +372,7 @@ class NotificationHelper @Inject constructor(
 
     companion object {
         private const val LEGACY_CHANNEL_RELAY_SERVICE = "hamava_relay_service"
-        const val CHANNEL_RELAY_SERVICE = "xmessenger_bg_silent_v2"
+        private const val LEGACY_CHANNEL_BG_SILENT = "xmessenger_bg_silent_v2"
         const val CHANNEL_MESSAGES = "xcall_messages_v2"
         const val CHANNEL_MISSED_CALLS = "hamava_missed_calls"
         const val CHANNEL_INCOMING_CALLS = "xcall_incoming_calls_v2"

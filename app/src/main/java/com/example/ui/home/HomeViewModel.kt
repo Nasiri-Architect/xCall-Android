@@ -12,6 +12,8 @@ import com.example.core.data.db.ContactRequestEntity
 import com.example.core.data.db.GroupEntity
 import com.example.core.data.db.MessageEntity
 import com.example.core.data.db.StoryEntity
+import com.example.core.data.prefs.AppPreferences
+import com.example.core.data.prefs.AppSettings
 import com.example.core.data.repository.CallHistoryRepository
 import com.example.core.data.repository.ContactsRepository
 import com.example.core.data.repository.IdentityRepository
@@ -21,15 +23,18 @@ import com.example.core.model.UserCode
 import com.example.core.network.ApiResult
 import com.example.core.service.WebSocketSession
 import com.example.core.service.WsConnectionState
+import com.example.core.util.AvatarStorageHelper
 import com.example.core.util.FormatUtils
 import com.example.core.util.MediaStorageHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +43,11 @@ import javax.inject.Inject
 
 data class HomeUiState(
     val myCode: String = "",
+    val myFirstName: String = "",
+    val myLastName: String = "",
+    val myBio: String = "",
+    val myDisplayName: String = "",
+    val myAvatarPath: String = "",
     val wsState: WsConnectionState = WsConnectionState.Disconnected,
     val contacts: List<ContactEntity> = emptyList(),
     val blockedContacts: List<ContactEntity> = emptyList(),
@@ -75,12 +85,14 @@ private data class HomeSocialData(
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val identityRepository: IdentityRepository,
     private val contactsRepository: ContactsRepository,
     private val messagingRepository: MessagingRepository,
     private val socialRepository: SocialRepository,
     private val callHistoryRepository: CallHistoryRepository,
     private val wsSession: WebSocketSession,
+    private val appPreferences: AppPreferences,
 ) : ViewModel() {
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -128,11 +140,17 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         coreFlow,
         socialFlow,
+        appPreferences.settingsFlow,
         _isRefreshing,
         _statusBanner,
-    ) { core, social, refreshing, banner ->
+    ) { core, social, settings: AppSettings, refreshing, banner ->
         HomeUiState(
             myCode = core.identity?.code.orEmpty(),
+            myFirstName = settings.firstName,
+            myLastName = settings.lastName,
+            myBio = settings.bio,
+            myDisplayName = settings.fullName,
+            myAvatarPath = settings.avatarPath,
             wsState = core.ws,
             contacts = core.contacts,
             blockedContacts = core.blocked,
@@ -316,6 +334,49 @@ class HomeViewModel @Inject constructor(
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
                 is ApiResult.NetworkError -> _statusBanner.value = "Network error while unblocking."
             }
+        }
+    }
+
+    fun saveMyProfile(firstName: String, lastName: String, bio: String, savedMessage: String) {
+        viewModelScope.launch {
+            appPreferences.updateProfile(firstName, lastName, bio)
+            messagingRepository.broadcastMyProfileToAllContacts()
+            _statusBanner.value = savedMessage
+        }
+    }
+
+    fun setMyAvatar(uri: Uri, updatedMessage: String, failedMessage: String) {
+        viewModelScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                AvatarStorageHelper.saveAvatarFromUri(
+                    context = context,
+                    uri = uri,
+                    prefix = AvatarStorageHelper.myAvatarPrefix(),
+                ).getOrNull()
+            }
+            if (savedFile == null) {
+                _statusBanner.value = failedMessage
+                return@launch
+            }
+            val oldPath = runCatching { appPreferences.settingsFlow.first().avatarPath }.getOrNull()
+            appPreferences.setAvatarPath(savedFile.absolutePath)
+            if (!oldPath.isNullOrBlank() && oldPath != savedFile.absolutePath) {
+                withContext(Dispatchers.IO) { AvatarStorageHelper.deleteAvatar(oldPath) }
+            }
+            messagingRepository.broadcastMyProfileToAllContacts()
+            _statusBanner.value = updatedMessage
+        }
+    }
+
+    fun removeMyAvatar(removedMessage: String) {
+        viewModelScope.launch {
+            val oldPath = runCatching { appPreferences.settingsFlow.first().avatarPath }.getOrNull()
+            appPreferences.setAvatarPath("")
+            if (!oldPath.isNullOrBlank()) {
+                withContext(Dispatchers.IO) { AvatarStorageHelper.deleteAvatar(oldPath) }
+            }
+            messagingRepository.broadcastMyProfileToAllContacts(avatarRemoved = true)
+            _statusBanner.value = removedMessage
         }
     }
 

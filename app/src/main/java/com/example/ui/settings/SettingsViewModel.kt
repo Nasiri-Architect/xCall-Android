@@ -1,6 +1,8 @@
 // app/src/main/java/com/example/ui/settings/SettingsViewModel.kt
 package com.example.ui.settings
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.crypto.CryptoResult
@@ -14,13 +16,18 @@ import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.data.repository.IdentityRepository
 import com.example.core.data.repository.MessagingRepository
 import com.example.core.network.ApiResult
+import com.example.core.util.AvatarStorageHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface SettingsNotice {
@@ -31,6 +38,9 @@ sealed interface SettingsNotice {
     data object PinInvalid : SettingsNotice
     data object BackupCreated : SettingsNotice
     data object ProfileSaved : SettingsNotice
+    data object AvatarUpdated : SettingsNotice
+    data object AvatarRemoved : SettingsNotice
+    data object AvatarFailed : SettingsNotice
     data class BackupRestored(val code: String) : SettingsNotice
     data class ErrorCode(val code: String) : SettingsNotice
 }
@@ -44,6 +54,7 @@ data class HealthCheckState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val identityRepository: IdentityRepository,
     private val messagingRepository: MessagingRepository,
     private val appPreferences: AppPreferences,
@@ -153,6 +164,41 @@ class SettingsViewModel @Inject constructor(
             appPreferences.updateProfile(firstName, lastName, bio)
             messagingRepository.broadcastMyProfileToAllContacts()
             _notice.value = SettingsNotice.ProfileSaved
+        }
+    }
+
+    fun setProfileAvatar(uri: Uri) {
+        viewModelScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                AvatarStorageHelper.saveAvatarFromUri(
+                    context = context,
+                    uri = uri,
+                    prefix = AvatarStorageHelper.myAvatarPrefix(),
+                ).getOrNull()
+            }
+            if (savedFile == null) {
+                _notice.value = SettingsNotice.AvatarFailed
+                return@launch
+            }
+            val oldPath = runCatching { appPreferences.settingsFlow.first().avatarPath }.getOrNull()
+            appPreferences.setAvatarPath(savedFile.absolutePath)
+            if (!oldPath.isNullOrBlank() && oldPath != savedFile.absolutePath) {
+                withContext(Dispatchers.IO) { AvatarStorageHelper.deleteAvatar(oldPath) }
+            }
+            messagingRepository.broadcastMyProfileToAllContacts()
+            _notice.value = SettingsNotice.AvatarUpdated
+        }
+    }
+
+    fun removeProfileAvatar() {
+        viewModelScope.launch {
+            val oldPath = runCatching { appPreferences.settingsFlow.first().avatarPath }.getOrNull()
+            appPreferences.setAvatarPath("")
+            if (!oldPath.isNullOrBlank()) {
+                withContext(Dispatchers.IO) { AvatarStorageHelper.deleteAvatar(oldPath) }
+            }
+            messagingRepository.broadcastMyProfileToAllContacts(avatarRemoved = true)
+            _notice.value = SettingsNotice.AvatarRemoved
         }
     }
 

@@ -17,10 +17,10 @@ import javax.inject.Singleton
 private val Context.hamAvaDataStore: DataStore<Preferences> by preferencesDataStore(name = "hamava_prefs")
 
 enum class AudioQualityPreset(val opusBitrateBps: Int) {
-    ECONOMY(16_000),
-    STANDARD(24_000),
-    HIGH(36_000),
-    ULTRA(48_000),
+    ECONOMY(24_000),
+    STANDARD(40_000),
+    HIGH(64_000),
+    ULTRA(96_000),
 }
 
 enum class VideoQualityPreset(
@@ -29,9 +29,9 @@ enum class VideoQualityPreset(
     val fps: Int,
     val maxBitrateBps: Int,
 ) {
-    LOW(width = 640, height = 480, fps = 24, maxBitrateBps = 600_000),
-    MEDIUM(width = 1280, height = 720, fps = 30, maxBitrateBps = 1_500_000),
-    HIGH(width = 1920, height = 1080, fps = 30, maxBitrateBps = 3_000_000),
+    LOW(width = 640, height = 480, fps = 24, maxBitrateBps = 900_000),
+    MEDIUM(width = 1280, height = 720, fps = 30, maxBitrateBps = 2_500_000),
+    HIGH(width = 1920, height = 1080, fps = 30, maxBitrateBps = 4_500_000),
 }
 
 enum class ThemeMode {
@@ -130,6 +130,7 @@ data class AppSettings(
     val firstName: String = "",
     val lastName: String = "",
     val bio: String = "",
+    val avatarPath: String = "",
 ) {
     val fullName: String
         get() = listOf(firstName.trim(), lastName.trim()).filter { it.isNotEmpty() }.joinToString(" ")
@@ -165,6 +166,7 @@ class AppPreferences @Inject constructor(
             firstName = prefs[KEY_FIRST_NAME].orEmpty(),
             lastName = prefs[KEY_LAST_NAME].orEmpty(),
             bio = prefs[KEY_BIO].orEmpty(),
+            avatarPath = prefs[KEY_AVATAR_PATH].orEmpty(),
         )
     }
 
@@ -212,6 +214,16 @@ class AppPreferences @Inject constructor(
         }
     }
 
+    suspend fun setAvatarPath(path: String) {
+        dataStore.edit {
+            if (path.isBlank()) {
+                it.remove(KEY_AVATAR_PATH)
+            } else {
+                it[KEY_AVATAR_PATH] = path
+            }
+        }
+    }
+
     companion object {
         private val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         private val KEY_AUTO_DOWNLOAD_VOICE = booleanPreferencesKey("auto_download_voice")
@@ -225,5 +237,6 @@ class AppPreferences @Inject constructor(
         private val KEY_FIRST_NAME = stringPreferencesKey("profile_first_name")
         private val KEY_LAST_NAME = stringPreferencesKey("profile_last_name")
         private val KEY_BIO = stringPreferencesKey("profile_bio")
+        private val KEY_AVATAR_PATH = stringPreferencesKey("profile_avatar_path")
     }
 }

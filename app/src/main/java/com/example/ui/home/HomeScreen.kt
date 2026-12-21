@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
@@ -114,6 +116,7 @@ import com.example.core.model.UserCode
 import com.example.core.service.RelayConnectionService
 import com.example.core.service.WsConnectionState
 import com.example.core.util.FormatUtils
+import com.example.ui.components.UserAvatar
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.social.CreateStoryDialog
@@ -122,6 +125,7 @@ import com.example.ui.social.StoryViewerDialog
 import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOffline
 import com.example.ui.theme.StatusOnline
+import java.io.File
 
 @Composable
 fun HomeScreen(
@@ -143,6 +147,7 @@ fun HomeScreen(
     var showCreateStoryDialog by remember { mutableStateOf(false) }
     var activeStoriesToView by remember { mutableStateOf<List<StoryEntity>?>(null) }
     var renameTarget by remember { mutableStateOf<ContactEntity?>(null) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasNotifPermission by remember {
         mutableStateOf(
@@ -214,6 +219,8 @@ fun HomeScreen(
             item {
                 MyIdentityCodeCard(
                     code = state.myCode,
+                    displayName = state.myDisplayName,
+                    avatarPath = state.myAvatarPath,
                     wsState = state.wsState,
                     pendingOutboxCount = state.pendingOutboxCount,
                     onCopy = {
@@ -230,6 +237,9 @@ fun HomeScreen(
                     onReconnect = {
                         RelayConnectionService.reconnect(context)
                         viewModel.refreshContacts()
+                    },
+                    onEditProfile = {
+                        showEditProfileDialog = true
                     },
                 )
             }
@@ -554,6 +564,27 @@ fun HomeScreen(
             },
         )
     }
+
+    if (showEditProfileDialog) {
+        EditProfileDialog(
+            myCode = state.myCode,
+            initialFirstName = state.myFirstName,
+            initialLastName = state.myLastName,
+            initialBio = state.myBio,
+            avatarPath = state.myAvatarPath,
+            onDismiss = { showEditProfileDialog = false },
+            onSaveProfile = { first, last, bio ->
+                viewModel.saveMyProfile(first, last, bio, strings.profileSavedMsg)
+                showEditProfileDialog = false
+            },
+            onPickAvatar = { uri ->
+                viewModel.setMyAvatar(uri, strings.avatarUpdatedMsg, strings.avatarFailedMsg)
+            },
+            onRemoveAvatar = {
+                viewModel.removeMyAvatar(strings.avatarRemovedMsg)
+            },
+        )
+    }
 }
 
 @Composable
@@ -733,14 +764,18 @@ private fun CreateGroupDialog(
 @Composable
 private fun MyIdentityCodeCard(
     code: String,
+    displayName: String,
+    avatarPath: String,
     wsState: WsConnectionState,
     pendingOutboxCount: Int,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onReconnect: () -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
+    val hasName = displayName.isNotBlank()
 
     val cardGradient = Brush.linearGradient(
         colors = listOf(
@@ -761,7 +796,7 @@ private fun MyIdentityCodeCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(cardGradient)
-            .padding(20.dp)
+            .padding(18.dp)
             .testTag("my_code_card"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -770,12 +805,6 @@ private fun MyIdentityCodeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = strings.myIdLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                )
-
                 Surface(
                     onClick = onReconnect,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
@@ -799,27 +828,18 @@ private fun MyIdentityCodeCard(
                         )
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = code.ifEmpty { "-----" },
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 6.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.testTag("my_user_code_text"),
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEditProfile,
+                        modifier = Modifier.testTag("edit_profile_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = strings.editProfile,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                     IconButton(
                         onClick = onCopy,
                         modifier = Modifier.testTag("copy_code_button"),
@@ -843,6 +863,82 @@ private fun MyIdentityCodeCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onEditProfile)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                UserAvatar(
+                    avatarPath = avatarPath,
+                    label = displayName.ifBlank { code },
+                    size = 56.dp,
+                    highlightBorder = true,
+                    boldLabel = true,
+                    contentDescription = strings.profilePhotoLabel,
+                    onClick = onEditProfile,
+                    modifier = Modifier.testTag("home_my_avatar"),
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (hasName) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("my_profile_name_text"),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = strings.myIdLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = code.ifEmpty { "-----" },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 2.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                                    modifier = Modifier.testTag("my_user_code_text"),
+                                )
+                            }
+                        }
+                    } else {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = code.ifEmpty { "-----" },
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 4.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.testTag("my_user_code_text"),
+                            )
+                        }
+                        Text(
+                            text = strings.editProfile,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
             if (pendingOutboxCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -855,6 +951,140 @@ private fun MyIdentityCodeCard(
             }
         }
     }
+}
+
+@Composable
+private fun EditProfileDialog(
+    myCode: String,
+    initialFirstName: String,
+    initialLastName: String,
+    initialBio: String,
+    avatarPath: String,
+    onDismiss: () -> Unit,
+    onSaveProfile: (firstName: String, lastName: String, bio: String) -> Unit,
+    onPickAvatar: (android.net.Uri) -> Unit,
+    onRemoveAvatar: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    var firstName by remember(initialFirstName) { mutableStateOf(initialFirstName) }
+    var lastName by remember(initialLastName) { mutableStateOf(initialLastName) }
+    var bio by remember(initialBio) { mutableStateOf(initialBio) }
+    val hasAvatar = avatarPath.isNotBlank() && File(avatarPath).exists()
+    val previewLabel = listOf(firstName.trim(), lastName.trim())
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+        .ifBlank { myCode }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) onPickAvatar(uri)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.editProfile) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    UserAvatar(
+                        avatarPath = avatarPath,
+                        label = previewLabel,
+                        size = 64.dp,
+                        highlightBorder = true,
+                        boldLabel = true,
+                        contentDescription = strings.profilePhotoLabel,
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.testTag("home_change_avatar_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.changePhoto)
+                        }
+                        if (hasAvatar) {
+                            TextButton(
+                                onClick = onRemoveAvatar,
+                                modifier = Modifier.testTag("home_remove_avatar_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    tint = CallDanger,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.removePhoto, color = CallDanger)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = firstName,
+                    onValueChange = { firstName = it.take(60) },
+                    label = { Text(strings.firstNameLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_profile_first_name_input"),
+                )
+                OutlinedTextField(
+                    value = lastName,
+                    onValueChange = { lastName = it.take(60) },
+                    label = { Text(strings.lastNameLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_profile_last_name_input"),
+                )
+                OutlinedTextField(
+                    value = bio,
+                    onValueChange = { bio = it.take(180) },
+                    label = { Text(strings.bioLabel) },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_profile_bio_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSaveProfile(firstName, lastName, bio) },
+                modifier = Modifier.testTag("home_save_profile_button"),
+            ) {
+                Text(strings.saveProfile)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        },
+    )
 }
 
 @Composable
@@ -940,41 +1170,23 @@ private fun ContactRowCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(contentAlignment = Alignment.BottomEnd) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasUnread) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = contact.displayName.take(2),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
-                        color = if (hasUnread) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(if (contact.isOnline) StatusOnline else StatusOffline),
-                )
-            }
+            UserAvatar(
+                avatarPath = contact.remoteAvatarPath,
+                label = contact.displayName,
+                size = 48.dp,
+                containerColor = if (hasUnread) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (hasUnread) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                boldLabel = hasUnread,
+                isOnline = contact.isOnline,
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -1097,6 +1309,12 @@ private fun IncomingRequestCard(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            UserAvatar(
+                avatarPath = request.senderAvatarPath,
+                label = request.senderName?.takeIf { it.isNotBlank() } ?: request.code,
+                size = 42.dp,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 val hasSenderName = !request.senderName.isNullOrBlank()
                 if (hasSenderName) {

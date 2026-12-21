@@ -108,6 +108,13 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE contacts ADD COLUMN remote_avatar_path TEXT")
+            db.execSQL("ALTER TABLE contact_requests ADD COLUMN sender_avatar_path TEXT")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HamAvaDatabase =
@@ -116,7 +123,7 @@ object DatabaseModule {
             HamAvaDatabase::class.java,
             HamAvaDatabase.DB_NAME,
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides

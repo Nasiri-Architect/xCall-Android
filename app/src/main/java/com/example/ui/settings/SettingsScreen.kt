@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
@@ -91,6 +94,8 @@ import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.service.RelayConnectionService
 import com.example.core.util.BatteryOptimizationHelper
 import com.example.core.util.MediaStorageHelper
+import com.example.ui.components.FullScreenAvatarDialog
+import com.example.ui.components.UserAvatar
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
@@ -122,6 +127,7 @@ fun SettingsScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showBatteryGuides by remember { mutableStateOf(false) }
+    var showAvatarPreview by remember { mutableStateOf(false) }
 
     var isBatteryIgnored by remember {
         mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context))
@@ -153,6 +159,14 @@ fun SettingsScreen(
         }
     }
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.setProfileAvatar(uri)
+        }
+    }
+
     LaunchedEffect(notice) {
         notice?.let { n ->
             val msg = when (n) {
@@ -163,6 +177,9 @@ fun SettingsScreen(
                 SettingsNotice.PinInvalid -> strings.pinInvalidMsg
                 SettingsNotice.BackupCreated -> strings.backupCreatedMsg
                 SettingsNotice.ProfileSaved -> strings.profileSavedMsg
+                SettingsNotice.AvatarUpdated -> strings.avatarUpdatedMsg
+                SettingsNotice.AvatarRemoved -> strings.avatarRemovedMsg
+                SettingsNotice.AvatarFailed -> strings.avatarFailedMsg
                 is SettingsNotice.BackupRestored -> {
                     RelayConnectionService.reconnect(context)
                     strings.backupRestoredMsg(n.code)
@@ -193,15 +210,75 @@ fun SettingsScreen(
                 )
             }
 
-            // My Profile (First name, Last name, Bio)
+            // My Profile (Photo, First name, Last name, Bio)
             item {
+                val hasAvatar = settings.avatarPath.isNotBlank() && File(settings.avatarPath).exists()
+                val avatarLabel = settings.fullName.ifBlank { viewModel.myCode }
                 SettingsSectionCard(icon = Icons.Rounded.Person, title = strings.profileSection) {
                     Text(
                         text = strings.profileDescription,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        UserAvatar(
+                            avatarPath = settings.avatarPath,
+                            label = avatarLabel,
+                            size = 72.dp,
+                            highlightBorder = true,
+                            boldLabel = true,
+                            contentDescription = strings.profilePhotoLabel,
+                            onClick = {
+                                if (hasAvatar) {
+                                    showAvatarPreview = true
+                                } else {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_profile_avatar"),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                modifier = Modifier.testTag("change_avatar_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoCamera,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.changePhoto)
+                            }
+                            if (hasAvatar) {
+                                TextButton(
+                                    onClick = { viewModel.removeProfileAvatar() },
+                                    modifier = Modifier.testTag("remove_avatar_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        tint = CallDanger,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(strings.removePhoto, color = CallDanger)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -586,6 +663,15 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showAvatarPreview && settings.avatarPath.isNotBlank() && File(settings.avatarPath).exists()) {
+        FullScreenAvatarDialog(
+            avatarPath = settings.avatarPath,
+            title = settings.fullName.ifBlank { viewModel.myCode },
+            closeContentDescription = strings.close,
+            onDismiss = { showAvatarPreview = false },
+        )
     }
 
     if (showExportDialog) {

@@ -1,6 +1,8 @@
 // app/src/main/java/com/example/core/data/repository/IdentityRepository.kt
 package com.example.core.data.repository
 
+import android.content.Context
+import android.util.Base64
 import com.example.core.crypto.CryptoResult
 import com.example.core.crypto.IdentityBackupData
 import com.example.core.crypto.SecureIdentityStore
@@ -15,7 +17,9 @@ import com.example.core.network.ApiResult
 import com.example.core.network.RelayApiService
 import com.example.core.network.ServerUrlValidator
 import com.example.core.network.safeApiCall
+import com.example.core.util.AvatarStorageHelper
 import com.squareup.moshi.Moshi
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -25,6 +29,7 @@ import javax.inject.Singleton
 
 @Singleton
 class IdentityRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val apiService: RelayApiService,
     private val identityStore: SecureIdentityStore,
     private val cryptoManager: SodiumCryptoManager,
@@ -112,6 +117,7 @@ class IdentityRepository @Inject constructor(
                 firstName = settings?.firstName?.takeIf { it.isNotBlank() },
                 lastName = settings?.lastName?.takeIf { it.isNotBlank() },
                 bio = settings?.bio?.takeIf { it.isNotBlank() },
+                avatarBase64 = AvatarStorageHelper.readAvatarBase64(settings?.avatarPath),
             )
             cryptoManager.exportEncryptedBackupBinary(data, password)
         }
@@ -142,6 +148,7 @@ class IdentityRepository @Inject constructor(
                 firstName = settings?.firstName?.takeIf { it.isNotBlank() },
                 lastName = settings?.lastName?.takeIf { it.isNotBlank() },
                 bio = settings?.bio?.takeIf { it.isNotBlank() },
+                avatarBase64 = AvatarStorageHelper.readAvatarBase64(settings?.avatarPath),
             )
             cryptoManager.exportEncryptedBackup(data, password)
         }
@@ -177,6 +184,24 @@ class IdentityRepository @Inject constructor(
                 lastName = data.lastName.orEmpty(),
                 bio = data.bio.orEmpty(),
             )
+        }
+        val b64 = data.avatarBase64
+        if (!b64.isNullOrBlank()) {
+            val rawAvatar = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull()
+            if (rawAvatar != null && rawAvatar.isNotEmpty()) {
+                val oldPath = runCatching { appPreferences.settingsFlow.first().avatarPath }.getOrNull()
+                val saved = AvatarStorageHelper.saveAvatarBytes(
+                    context = context,
+                    bytes = rawAvatar,
+                    prefix = AvatarStorageHelper.myAvatarPrefix(),
+                ).getOrNull()
+                if (saved != null) {
+                    appPreferences.setAvatarPath(saved.absolutePath)
+                    if (!oldPath.isNullOrBlank() && oldPath != saved.absolutePath) {
+                        AvatarStorageHelper.deleteAvatar(oldPath)
+                    }
+                }
+            }
         }
         return CryptoResult.Success(restored)
     }

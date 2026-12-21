@@ -16,7 +16,7 @@ import androidx.room.RoomDatabase
         GroupMessageEntity::class,
         StoryEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class HamAvaDatabase : RoomDatabase() {

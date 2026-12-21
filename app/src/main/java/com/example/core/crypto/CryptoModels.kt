@@ -88,6 +88,7 @@ data class MessageEnvelope(
     @Json(name = "edited_at") val editedAt: Long? = null,
     @Json(name = "profile_name") val profileName: String? = null,
     @Json(name = "profile_bio") val profileBio: String? = null,
+    @Json(name = "profile_avatar_removed") val profileAvatarRemoved: Boolean? = null,
 ) {
     companion object {
         const val ACTION_EDIT = "edit"
@@ -125,6 +126,7 @@ data class IdentityBackupData(
     @Json(name = "first_name") val firstName: String? = null,
     @Json(name = "last_name") val lastName: String? = null,
     @Json(name = "bio") val bio: String? = null,
+    @Json(name = "avatar_b64") val avatarBase64: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

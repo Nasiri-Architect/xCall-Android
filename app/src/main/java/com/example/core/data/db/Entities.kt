@@ -20,6 +20,7 @@ data class ContactEntity(
     @ColumnInfo(name = "keys_updated_at") val keysUpdatedAt: Long = 0L,
     @ColumnInfo(name = "remote_name") val remoteName: String? = null,
     @ColumnInfo(name = "remote_bio") val remoteBio: String? = null,
+    @ColumnInfo(name = "remote_avatar_path") val remoteAvatarPath: String? = null,
 ) {
     val displayName: String
         get() = localAlias?.takeIf { it.isNotBlank() }
@@ -35,6 +36,7 @@ data class ContactRequestEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "sender_name") val senderName: String? = null,
     @ColumnInfo(name = "sender_bio") val senderBio: String? = null,
+    @ColumnInfo(name = "sender_avatar_path") val senderAvatarPath: String? = null,
 )
 
 @Entity(

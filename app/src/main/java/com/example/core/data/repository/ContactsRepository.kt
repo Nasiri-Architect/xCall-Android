@@ -15,6 +15,7 @@ import com.example.core.model.UserCode
 import com.example.core.network.ApiResult
 import com.example.core.network.RelayApiService
 import com.example.core.network.safeApiCall
+import com.example.core.util.AvatarStorageHelper
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -68,6 +69,22 @@ class ContactsRepository @Inject constructor(
         }
     }
 
+    suspend fun updateRemoteAvatar(code: String, newAvatarPath: String?, deleteOldIfReplaced: Boolean = true) {
+        val cleanPath = newAvatarPath?.takeIf { it.isNotBlank() }
+        val existing = contactDao.getByCode(code)
+        val oldPath = existing?.remoteAvatarPath
+        if (deleteOldIfReplaced && !oldPath.isNullOrBlank() && oldPath != cleanPath) {
+            AvatarStorageHelper.deleteAvatar(oldPath)
+        }
+        if (existing != null) {
+            contactDao.updateRemoteAvatar(code, cleanPath)
+        } else {
+            contactDao.upsert(
+                ContactEntity(code = code, remoteAvatarPath = cleanPath),
+            )
+        }
+    }
+
     suspend fun refreshContactsAndRequests(): ApiResult<Unit> = withContext(Dispatchers.IO) {
         val contactsRes = safeApiCall(moshi) { apiService.getContacts() }
         val blockedRes = safeApiCall(moshi) { apiService.getBlockedContacts() }
@@ -88,6 +105,7 @@ class ContactsRepository @Inject constructor(
                     keysUpdatedAt = existing?.keysUpdatedAt ?: 0L,
                     remoteName = existing?.remoteName,
                     remoteBio = existing?.remoteBio,
+                    remoteAvatarPath = existing?.remoteAvatarPath,
                 )
             }
             contactDao.upsertAll(merged)
@@ -119,6 +137,7 @@ class ContactsRepository @Inject constructor(
                     createdAt = dto.createdAt,
                     senderName = dto.senderName?.takeIf { it.isNotBlank() } ?: prev?.senderName,
                     senderBio = dto.senderBio?.takeIf { it.isNotBlank() } ?: prev?.senderBio,
+                    senderAvatarPath = prev?.senderAvatarPath,
                 )
             }
             val outgoing = requestsRes.data.outgoing.map { dto ->
@@ -181,6 +200,9 @@ class ContactsRepository @Inject constructor(
                 if (reqBeforeAccept?.senderName != null || reqBeforeAccept?.senderBio != null) {
                     updateRemoteProfile(code, reqBeforeAccept.senderName, reqBeforeAccept.senderBio)
                 }
+                if (!reqBeforeAccept?.senderAvatarPath.isNullOrBlank()) {
+                    updateRemoteAvatar(code, reqBeforeAccept?.senderAvatarPath, deleteOldIfReplaced = false)
+                }
                 refreshContactsAndRequests()
                 fetchAndCachePeerKeys(code)
             }
@@ -198,8 +220,10 @@ class ContactsRepository @Inject constructor(
 
     suspend fun deleteContact(code: String): ApiResult<ContactActionResponse> =
         withContext(Dispatchers.IO) {
+            val existingAvatar = contactDao.getByCode(code)?.remoteAvatarPath
             val result = safeApiCall(moshi) { apiService.deleteContact(code) }
             if (result is ApiResult.Success) {
+                AvatarStorageHelper.deleteAvatar(existingAvatar)
                 contactDao.deleteByCode(code)
             }
             result
@@ -269,6 +293,7 @@ class ContactsRepository @Inject constructor(
                 createdAt = ts,
                 senderName = senderName?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.senderName,
                 senderBio = senderBio?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.senderBio,
+                senderAvatarPath = existing?.senderAvatarPath,
             ),
         )
     }

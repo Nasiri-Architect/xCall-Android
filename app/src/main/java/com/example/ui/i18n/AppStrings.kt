@@ -127,6 +127,12 @@ interface AppStrings {
     val bioLabel: String
     val saveProfile: String
     val profileSavedMsg: String
+    val profilePhotoLabel: String
+    val changePhoto: String
+    val removePhoto: String
+    val avatarUpdatedMsg: String
+    val avatarRemovedMsg: String
+    val avatarFailedMsg: String
     val editProfile: String
     // Media, Edit & Zero-Trace Delete
     val editedLabel: String
@@ -401,6 +407,12 @@ object EnglishStrings : AppStrings {
     override val bioLabel = "About / Bio"
     override val saveProfile = "Save & share"
     override val profileSavedMsg = "Profile saved and shared with your contacts."
+    override val profilePhotoLabel = "Profile photo"
+    override val changePhoto = "Change photo"
+    override val removePhoto = "Remove photo"
+    override val avatarUpdatedMsg = "Profile photo updated and shared with contacts."
+    override val avatarRemovedMsg = "Profile photo removed."
+    override val avatarFailedMsg = "Could not load selected image."
     override val editProfile = "Edit profile"
     override val editedLabel = "Edited"
     override val editMessage = "Edit"
@@ -502,7 +514,7 @@ object EnglishStrings : AppStrings {
     override val backupEncryptedBadge = "Binary encrypted (.xmbak)"
     override val shareBackupFile = "Share file"
     override val aboutSection = "About xMessenger"
-    override val aboutBody = "xMessenger v0.8.1 • Voice & video calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device."
+    override val aboutBody = "xMessenger v0.10.1 • Voice & video calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device."
     override val serverSavedMsg = "Server URL saved. Reconnecting..."
     override val serverInvalidMsg = "Invalid server URL. It must start with https://"
     override val pinDisabledMsg = "Optional certificate pin cleared."
@@ -714,6 +726,12 @@ object PersianStrings : AppStrings {
     override val bioLabel = "معرفی / بیو"
     override val saveProfile = "ذخیره و ارسال"
     override val profileSavedMsg = "پروفایل ذخیره و برای مخاطبین ارسال شد."
+    override val profilePhotoLabel = "عکس پروفایل"
+    override val changePhoto = "تغییر عکس"
+    override val removePhoto = "حذف عکس"
+    override val avatarUpdatedMsg = "عکس پروفایل به‌روزرسانی و برای مخاطبین ارسال شد."
+    override val avatarRemovedMsg = "عکس پروفایل حذف شد."
+    override val avatarFailedMsg = "امکان خواندن تصویر انتخاب‌شده وجود ندارد."
     override val editProfile = "ویرایش پروفایل"
     override val editedLabel = "ویرایش‌شده"
     override val editMessage = "ویرایش"
@@ -815,7 +833,7 @@ object PersianStrings : AppStrings {
     override val backupEncryptedBadge = "باینری رمزگذاری‌شده (.xmbak)"
     override val shareBackupFile = "اشتراک‌گذاری فایل"
     override val aboutSection = "درباره xMessenger"
-    override val aboutBody = "نسخه ۰.۸.۱ • تماس‌های صوتی و تصویری، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند."
+    override val aboutBody = "نسخه ۰.۱۰.۱ • تماس‌های صوتی و تصویری، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند."
     override val serverSavedMsg = "آدرس سرور ذخیره شد. در حال اتصال مجدد..."
     override val serverInvalidMsg = "آدرس سرور نامعتبر است (باید با https:// شروع شود)."
     override val pinDisabledMsg = "پین اختیاری پاک شد."

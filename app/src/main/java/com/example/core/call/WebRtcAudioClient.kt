@@ -400,8 +400,11 @@ class WebRtcAudioClient @Inject constructor(
         } ?: return
         runCatching {
             val params = sender.parameters
+            params.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             if (params.encodings.isNotEmpty()) {
+                val minBitrate = (preset.maxBitrateBps * 0.25).toInt().coerceAtLeast(250_000)
                 params.encodings.forEach { enc ->
+                    enc.minBitrateBps = minBitrate
                     enc.maxBitrateBps = preset.maxBitrateBps
                     enc.maxFramerate = preset.fps
                 }
@@ -598,13 +601,21 @@ class WebRtcAudioClient @Inject constructor(
         val fmtpPrefix = "a=fmtp:$opusPt "
         val fmtpIndex = lines.indexOfFirst { it.startsWith(fmtpPrefix) }
         if (fmtpIndex >= 0) {
-            val existing = lines[fmtpIndex]
-            val updated = if (existing.contains("maxaveragebitrate=")) {
-                existing.replace(Regex("maxaveragebitrate=\\d+"), "maxaveragebitrate=$targetBps")
+            var updated = lines[fmtpIndex]
+            updated = if (updated.contains("maxaveragebitrate=")) {
+                updated.replace(Regex("maxaveragebitrate=\\d+"), "maxaveragebitrate=$targetBps")
             } else {
-                "$existing;maxaveragebitrate=$targetBps"
+                "$updated;maxaveragebitrate=$targetBps"
             }
-            lines[fmtpIndex] = if (updated.contains("useinbandfec=")) updated else "$updated;useinbandfec=1"
+            updated = if (updated.contains("maxplaybackrate=")) {
+                updated.replace(Regex("maxplaybackrate=\\d+"), "maxplaybackrate=48000")
+            } else {
+                "$updated;maxplaybackrate=48000"
+            }
+            if (!updated.contains("useinbandfec=")) updated = "$updated;useinbandfec=1"
+            if (!updated.contains("usedtx=")) updated = "$updated;usedtx=1"
+            if (!updated.contains("stereo=")) updated = "$updated;stereo=0"
+            lines[fmtpIndex] = updated
         }
         return lines.joinToString("\r\n")
     }

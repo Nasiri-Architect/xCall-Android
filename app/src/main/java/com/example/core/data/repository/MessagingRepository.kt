@@ -19,6 +19,7 @@ import com.example.core.model.WsServerFrame
 import com.example.core.network.ApiResult
 import com.example.core.network.BlobTransferClient
 import com.example.core.service.WebSocketSession
+import com.example.core.util.AvatarStorageHelper
 import com.example.core.util.MediaStorageHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -584,6 +585,7 @@ class MessagingRepository @Inject constructor(
                                 remoteName = env.profileName,
                                 remoteBio = env.profileBio,
                             )
+                            handleIncomingProfileAvatar(frame, env)
                             return@withContext IncomingMessageOutcome.Ignored
                         }
                         else -> {
@@ -733,26 +735,113 @@ class MessagingRepository @Inject constructor(
         }
     }
 
-    suspend fun shareMyProfileWithPeer(peerCode: String) = withContext(Dispatchers.IO) {
+    private suspend fun handleIncomingProfileAvatar(
+        frame: WsServerFrame.MessageReceive,
+        env: MessageEnvelope,
+    ) {
+        if (env.profileAvatarRemoved == true) {
+            contactsRepository.updateRemoteAvatar(frame.from, null)
+            return
+        }
+        val blobId = frame.blobId?.takeIf { it.isNotBlank() } ?: return
+        val blobKey = env.blobKey?.takeIf { it.isNotBlank() } ?: return
+        val blobNonce = env.blobNonce?.takeIf { it.isNotBlank() } ?: return
+
+        val dl = blobTransferClient.downloadEncryptedBlobToDisk(blobId)
+        val encFile = (dl as? ApiResult.Success)?.data?.localEncryptedFile ?: return
+        val tempDec = File(context.cacheDir, "avatar_dec_${frame.msgId}.bin")
+        try {
+            val decRes = cryptoManager.decryptBlobFile(
+                encryptedFile = encFile,
+                destPlainFile = tempDec,
+                keyBase64 = blobKey,
+                nonceBase64 = blobNonce,
+            )
+            if (decRes is CryptoResult.Success) {
+                val saved = AvatarStorageHelper.saveAvatarFromFile(
+                    context = context,
+                    sourceFile = tempDec,
+                    prefix = AvatarStorageHelper.safePrefixForPeer(frame.from),
+                ).getOrNull()
+                if (saved != null) {
+                    contactsRepository.updateRemoteAvatar(frame.from, saved.absolutePath)
+                }
+            }
+        } finally {
+            MediaStorageHelper.secureDeleteFile(tempDec.absolutePath)
+            MediaStorageHelper.secureDeleteFile(encFile.absolutePath)
+        }
+    }
+
+    suspend fun shareMyProfileWithPeer(
+        peerCode: String,
+        avatarRemoved: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
         val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull() ?: return@withContext
         val fullName = settings.fullName.takeIf { it.isNotBlank() }
         val bio = settings.bio.trim().takeIf { it.isNotBlank() }
-        if (fullName == null && bio == null) return@withContext
+        val avatarFile = if (!avatarRemoved) {
+            settings.avatarPath
+                .takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?.takeIf { it.exists() && it.length() in 1L..AvatarStorageHelper.MAX_AVATAR_BYTES }
+        } else {
+            null
+        }
+        if (fullName == null && bio == null && avatarFile == null && !avatarRemoved) {
+            return@withContext
+        }
+
+        if (avatarFile != null) {
+            val tempEnc = File(context.cacheDir, "avatar_up_${UUID.randomUUID()}.enc")
+            try {
+                val enc = cryptoManager.encryptBlobFile(avatarFile, tempEnc)
+                if (enc is CryptoResult.Success) {
+                    val upload = blobTransferClient.uploadEncryptedBlobFile(
+                        recipientCode = peerCode,
+                        kind = BlobTransferClient.BlobKind.FILE,
+                        encryptedFile = tempEnc,
+                    )
+                    if (upload is ApiResult.Success) {
+                        val env = MessageEnvelope(
+                            kind = MessageEntity.KIND_FILE,
+                            action = MessageEnvelope.ACTION_PROFILE_SHARE,
+                            profileName = fullName,
+                            profileBio = bio,
+                            blobKey = enc.value.keyBase64,
+                            blobNonce = enc.value.nonceBase64,
+                            mimeType = "image/jpeg",
+                            fileName = "avatar.jpg",
+                            sizeBytes = enc.value.originalSizeBytes,
+                        )
+                        runCatching {
+                            sendControlEnvelope(peerCode, env, MessageEntity.KIND_FILE, upload.data.blobId)
+                        }
+                        return@withContext
+                    }
+                }
+            } finally {
+                MediaStorageHelper.secureDeleteFile(tempEnc.absolutePath)
+            }
+        }
+
+        if (fullName == null && bio == null && !avatarRemoved) return@withContext
         val env = MessageEnvelope(
             kind = MessageEntity.KIND_TEXT,
             action = MessageEnvelope.ACTION_PROFILE_SHARE,
             profileName = fullName,
             profileBio = bio,
+            profileAvatarRemoved = if (avatarRemoved) true else null,
         )
         runCatching {
             sendControlEnvelope(peerCode, env, MessageEntity.KIND_TEXT, null)
         }
     }
 
-    suspend fun broadcastMyProfileToAllContacts() = withContext(Dispatchers.IO) {
+    suspend fun broadcastMyProfileToAllContacts(avatarRemoved: Boolean = false) = withContext(Dispatchers.IO) {
         val contacts = runCatching { contactsRepository.observeAcceptedContacts().first() }.getOrDefault(emptyList())
         contacts.forEach { contact ->
-            shareMyProfileWithPeer(contact.code)
+            shareMyProfileWithPeer(contact.code, avatarRemoved = avatarRemoved)
         }
     }
 

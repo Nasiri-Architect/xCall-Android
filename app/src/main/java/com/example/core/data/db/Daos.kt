@@ -36,6 +36,9 @@ interface ContactDao {
     @Query("UPDATE contacts SET remote_name = :remoteName, remote_bio = :remoteBio WHERE code = :code")
     suspend fun updateRemoteProfile(code: String, remoteName: String?, remoteBio: String?)
 
+    @Query("UPDATE contacts SET remote_avatar_path = :avatarPath WHERE code = :code")
+    suspend fun updateRemoteAvatar(code: String, avatarPath: String?)
+
     @Query("UPDATE contacts SET is_online = :online, last_seen = :lastSeen WHERE code = :code")
     suspend fun updatePresence(code: String, online: Boolean, lastSeen: Long)
 
@@ -73,6 +76,9 @@ interface ContactRequestDao {
 
     @Query("UPDATE contact_requests SET sender_name = :senderName, sender_bio = :senderBio WHERE code = :code")
     suspend fun updateSenderProfile(code: String, senderName: String?, senderBio: String?)
+
+    @Query("UPDATE contact_requests SET sender_avatar_path = :avatarPath WHERE code = :code")
+    suspend fun updateSenderAvatar(code: String, avatarPath: String?)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(request: ContactRequestEntity)
