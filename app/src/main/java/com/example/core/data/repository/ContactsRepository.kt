@@ -61,10 +61,19 @@ class ContactsRepository @Inject constructor(
         val cleanBio = remoteBio?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
         val existing = contactDao.getByCode(code)
         if (existing != null) {
-            contactDao.updateRemoteProfile(code, cleanName ?: existing.remoteName, cleanBio ?: existing.remoteBio)
+            val resolvedRemoteName = cleanName ?: existing.remoteName
+            contactDao.updateRemoteProfile(code, resolvedRemoteName, cleanBio ?: existing.remoteBio)
+            if (existing.localAlias.isNullOrBlank() && !resolvedRemoteName.isNullOrBlank()) {
+                contactDao.updateLocalAlias(code, resolvedRemoteName)
+            }
         } else {
             contactDao.upsert(
-                ContactEntity(code = code, remoteName = cleanName, remoteBio = cleanBio),
+                ContactEntity(
+                    code = code,
+                    localAlias = cleanName,
+                    remoteName = cleanName,
+                    remoteBio = cleanBio,
+                ),
             )
         }
     }

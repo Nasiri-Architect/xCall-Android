@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.core.data.db.ContactEntity
 import com.example.core.data.db.ContactRequestEntity
 import com.example.core.data.db.HamAvaDatabase
+import com.example.core.util.FormatUtils
 import com.example.ui.i18n.EnglishStrings
 import com.example.ui.i18n.PersianStrings
 import kotlinx.coroutines.test.runTest
@@ -79,7 +80,17 @@ class ProfileAvatarMigrationTest {
         assertTrue(EnglishStrings.removePhoto.isNotBlank())
         assertTrue(PersianStrings.changePhoto.isNotBlank())
         assertTrue(PersianStrings.removePhoto.isNotBlank())
-        assertTrue(EnglishStrings.aboutBody.contains("0.10.1"))
-        assertTrue(PersianStrings.aboutBody.contains("۰.۱۰.۱"))
+        assertTrue(EnglishStrings.aboutBody.contains("0.10.2"))
+        assertTrue(PersianStrings.aboutBody.contains("۰.۱۰.۲"))
+    }
+
+    @Test
+    fun `extractInitials uses first and last name letters with fallback`() {
+        assertEquals("AR", FormatUtils.extractInitials("Ali Rezaei", "R9T4W"))
+        assertEquals("AM", FormatUtils.extractInitials("  alice   middle  moradi ", "R9T4W"))
+        assertEquals("س\u200Cم", FormatUtils.extractInitials("سارا محمدی", "R9T4W"))
+        assertEquals("AL", FormatUtils.extractInitials("Ali", "R9T4W"))
+        assertEquals("R9", FormatUtils.extractInitials("", "R9T4W"))
+        assertEquals("K7", FormatUtils.extractInitials("   ", "k7m2q"))
     }
 }

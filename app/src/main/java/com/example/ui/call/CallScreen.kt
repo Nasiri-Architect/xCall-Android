@@ -409,10 +409,12 @@ fun CallScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = displayName.take(2).uppercase(),
+                                text = FormatUtils.extractInitials(displayName),
                                 fontSize = 36.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

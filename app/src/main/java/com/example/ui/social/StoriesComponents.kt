@@ -90,6 +90,8 @@ private fun parseStoryColor(hex: String): Color = runCatching {
 @Composable
 fun StoriesBar(
     myCode: String,
+    myDisplayName: String = "",
+    myAvatarPath: String = "",
     stories: List<StoryEntity>,
     contacts: List<ContactEntity>,
     onAddStory: () -> Unit,
@@ -132,10 +134,29 @@ fun StoriesBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         val previewFile = myStories.lastOrNull()?.localFilePath?.let { File(it) }?.takeIf { it.exists() }
-                        if (previewFile != null) {
-                            AsyncImage(model = previewFile, contentDescription = strings.yourStory, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        } else {
-                            Text(myCode.take(2).ifBlank { "+" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        val myAvatarFile = remember(myAvatarPath) {
+                            myAvatarPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+                        }
+                        when {
+                            previewFile != null -> AsyncImage(
+                                model = previewFile,
+                                contentDescription = strings.yourStory,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            myAvatarFile != null -> AsyncImage(
+                                model = myAvatarFile,
+                                contentDescription = strings.yourStory,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            else -> Text(
+                                text = FormatUtils.extractInitials(myDisplayName, myCode).ifBlank { "+" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                     Box(
@@ -161,7 +182,8 @@ fun StoriesBar(
         }
 
         items(groupedOthers, key = { it.key }) { (authorCode, authorStories) ->
-            val name = contacts.firstOrNull { it.code == authorCode }?.displayName ?: authorCode
+            val contact = contacts.firstOrNull { it.code == authorCode }
+            val name = contact?.displayName ?: authorCode
             val hasUnviewed = authorStories.any { !it.isViewed }
             val ringColor = if (hasUnviewed) {
                 Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))
@@ -184,10 +206,29 @@ fun StoriesBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     val previewFile = authorStories.lastOrNull()?.localFilePath?.let { File(it) }?.takeIf { it.exists() }
-                    if (previewFile != null) {
-                        AsyncImage(model = previewFile, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Text(name.take(2), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    val peerAvatarFile = remember(contact?.remoteAvatarPath) {
+                        contact?.remoteAvatarPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+                    }
+                    when {
+                        previewFile != null -> AsyncImage(
+                            model = previewFile,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        peerAvatarFile != null -> AsyncImage(
+                            model = peerAvatarFile,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        else -> Text(
+                            text = FormatUtils.extractInitials(name, authorCode),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))

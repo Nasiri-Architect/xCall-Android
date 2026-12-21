@@ -247,6 +247,8 @@ fun HomeScreen(
             item {
                 StoriesBar(
                     myCode = state.myCode,
+                    myDisplayName = state.myDisplayName,
+                    myAvatarPath = state.myAvatarPath,
                     stories = state.activeStories,
                     contacts = state.contacts,
                     onAddStory = { showCreateStoryDialog = true },
@@ -1504,7 +1506,9 @@ private fun RenameContactDialog(
     onSave: (String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
-    var alias by remember { mutableStateOf(contact.localAlias.orEmpty()) }
+    var alias by remember(contact.code, contact.localAlias, contact.remoteName) {
+        mutableStateOf(contact.localAlias?.takeIf { it.isNotBlank() } ?: contact.remoteName.orEmpty())
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(strings.renameTitle) },

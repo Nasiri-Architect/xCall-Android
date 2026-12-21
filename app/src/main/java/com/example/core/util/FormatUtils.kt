@@ -110,4 +110,37 @@ object FormatUtils {
         "empty_blob", "empty_voice_file" -> "Selected file is empty."
         else -> "Error ($errorCode)"
     }
+
+    /**
+     * Derives display initials from the first letter of the first word and the first letter of the
+     * last word in [name]. Inserts a ZWNJ between Arabic/Persian letters so they do not form a
+     * connected ligature inside circular avatars or story bubbles.
+     */
+    fun extractInitials(name: String, fallback: String = ""): String {
+        val trimmed = name.trim()
+        val parts = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (parts.size >= 2) {
+            val first = firstCodePointString(parts.first()).uppercase(Locale.ROOT)
+            val last = firstCodePointString(parts.last()).uppercase(Locale.ROOT)
+            val separator = if (isArabicScript(first) || isArabicScript(last)) "\u200C" else ""
+            return "$first$separator$last"
+        }
+        val single = parts.firstOrNull() ?: fallback.trim()
+        return single.take(2).uppercase(Locale.ROOT)
+    }
+
+    private fun firstCodePointString(word: String): String {
+        if (word.isEmpty()) return ""
+        return String(Character.toChars(word.codePointAt(0)))
+    }
+
+    private fun isArabicScript(charText: String): Boolean {
+        if (charText.isEmpty()) return false
+        val cp = charText.codePointAt(0)
+        return cp in 0x0600..0x06FF ||
+            cp in 0x0750..0x077F ||
+            cp in 0x08A0..0x08FF ||
+            cp in 0xFB50..0xFDFF ||
+            cp in 0xFE70..0xFEFF
+    }
 }

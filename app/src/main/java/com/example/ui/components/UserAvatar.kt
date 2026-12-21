@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.core.util.FormatUtils
 import com.example.ui.theme.StatusOffline
 import com.example.ui.theme.StatusOnline
 import java.io.File
@@ -117,10 +118,12 @@ fun UserAvatar(
                     else -> MaterialTheme.typography.labelLarge
                 }
                 Text(
-                    text = label.trim().take(2).uppercase(),
+                    text = FormatUtils.extractInitials(label),
                     style = textStyle,
                     fontWeight = if (boldLabel) FontWeight.Bold else FontWeight.Medium,
                     color = contentColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             } else {
                 Icon(
