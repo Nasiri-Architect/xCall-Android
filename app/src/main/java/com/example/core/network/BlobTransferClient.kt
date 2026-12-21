@@ -16,9 +16,11 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -33,7 +35,7 @@ import javax.inject.Singleton
 @Singleton
 class BlobTransferClient @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient,
+    @Named("blob") private val okHttpClient: OkHttpClient,
     private val identityStore: SecureIdentityStore,
     private val moshi: Moshi,
 ) {
@@ -68,6 +70,77 @@ class BlobTransferClient @Inject constructor(
                     sink.flush()
                     offset += chunkSize
                     onProgress?.invoke(offset.toLong(), totalBytes)
+                }
+            }
+        }
+
+        val request = Request.Builder()
+            .url("$baseUrl/blobs")
+            .header("Authorization", "Bearer $token")
+            .header("X-Recipient", recipientCode)
+            .header("X-Blob-Kind", kind.wireValue)
+            .post(streamingBody)
+            .build()
+
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string()
+                if (response.isSuccessful && !rawBody.isNullOrBlank()) {
+                    onProgress?.invoke(totalBytes, totalBytes)
+                    val parsed = uploadAdapter.fromJson(rawBody)
+                        ?: return@withContext ApiResult.HttpError(response.code, "invalid_blob_response")
+                    ApiResult.Success(parsed, response.code)
+                } else {
+                    val err = parseErrorCode(moshi, rawBody) ?: "http_${response.code}"
+                    ApiResult.HttpError(response.code, err)
+                }
+            }
+        } catch (io: IOException) {
+            ApiResult.NetworkError(io)
+        } catch (t: Throwable) {
+            ApiResult.NetworkError(t)
+        }
+    }
+
+    suspend fun uploadEncryptedBlobFile(
+        recipientCode: String,
+        kind: BlobKind,
+        encryptedFile: File,
+        onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)? = null,
+    ): ApiResult<BlobUploadResponse> = withContext(Dispatchers.IO) {
+        if (!encryptedFile.exists() || encryptedFile.length() <= 0L) {
+            return@withContext ApiResult.HttpError(400, "empty_blob")
+        }
+        val baseUrl = ServerUrlValidator.normalizeHttpsBaseUrl(identityStore.getServerBaseUrl())
+            ?: return@withContext ApiResult.HttpError(400, "invalid_server_url")
+        val token = identityStore.currentAuthToken()
+            ?: return@withContext ApiResult.HttpError(401, "missing_auth_token")
+
+        val totalBytes = encryptedFile.length()
+        onProgress?.invoke(0L, totalBytes)
+
+        val streamingBody = object : RequestBody() {
+            override fun contentType(): MediaType = OCTET_STREAM
+            override fun contentLength(): Long = totalBytes
+
+            override fun writeTo(sink: BufferedSink) {
+                val buffer = ByteArray(UPLOAD_CHUNK_SIZE)
+                var totalWritten = 0L
+                var lastReportMs = 0L
+                FileInputStream(encryptedFile).use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        sink.write(buffer, 0, read)
+                        totalWritten += read.toLong()
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportMs >= 80L || totalWritten >= totalBytes) {
+                            sink.flush()
+                            lastReportMs = now
+                            onProgress?.invoke(totalWritten, totalBytes)
+                        }
+                    }
+                    sink.flush()
                 }
             }
         }
@@ -174,8 +247,8 @@ class BlobTransferClient @Inject constructor(
 
     companion object {
         private const val BLOB_DIR_NAME = "encrypted_blobs"
-        private const val STREAM_BUFFER_SIZE = 16 * 1024
-        private const val UPLOAD_CHUNK_SIZE = 16 * 1024
+        private const val STREAM_BUFFER_SIZE = 64 * 1024
+        private const val UPLOAD_CHUNK_SIZE = 64 * 1024
         private val OCTET_STREAM = "application/octet-stream".toMediaType()
     }
 }

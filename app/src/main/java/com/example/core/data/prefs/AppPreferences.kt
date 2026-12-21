@@ -127,7 +127,13 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.EN,
     val batteryGuideSeen: Boolean = false,
     val initialPermissionsRequested: Boolean = false,
-)
+    val firstName: String = "",
+    val lastName: String = "",
+    val bio: String = "",
+) {
+    val fullName: String
+        get() = listOf(firstName.trim(), lastName.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+}
 
 @Singleton
 class AppPreferences @Inject constructor(
@@ -156,6 +162,9 @@ class AppPreferences @Inject constructor(
                 ?: AppLanguage.EN,
             batteryGuideSeen = prefs[KEY_BATTERY_GUIDE_SEEN] ?: false,
             initialPermissionsRequested = prefs[KEY_INITIAL_PERMS_REQUESTED] ?: false,
+            firstName = prefs[KEY_FIRST_NAME].orEmpty(),
+            lastName = prefs[KEY_LAST_NAME].orEmpty(),
+            bio = prefs[KEY_BIO].orEmpty(),
         )
     }
 
@@ -195,6 +204,14 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_INITIAL_PERMS_REQUESTED] = requested }
     }
 
+    suspend fun updateProfile(firstName: String, lastName: String, bio: String) {
+        dataStore.edit {
+            it[KEY_FIRST_NAME] = firstName.trim().take(60)
+            it[KEY_LAST_NAME] = lastName.trim().take(60)
+            it[KEY_BIO] = bio.trim().take(180)
+        }
+    }
+
     companion object {
         private val KEY_NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         private val KEY_AUTO_DOWNLOAD_VOICE = booleanPreferencesKey("auto_download_voice")
@@ -205,5 +222,8 @@ class AppPreferences @Inject constructor(
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_BATTERY_GUIDE_SEEN = booleanPreferencesKey("battery_guide_seen")
         private val KEY_INITIAL_PERMS_REQUESTED = booleanPreferencesKey("initial_permissions_requested")
+        private val KEY_FIRST_NAME = stringPreferencesKey("profile_first_name")
+        private val KEY_LAST_NAME = stringPreferencesKey("profile_last_name")
+        private val KEY_BIO = stringPreferencesKey("profile_bio")
     }
 }

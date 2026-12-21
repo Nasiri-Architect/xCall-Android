@@ -82,6 +82,18 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("blob")
+    fun provideBlobOkHttpClient(
+        baseClient: OkHttpClient,
+    ): OkHttpClient = baseClient.newBuilder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(300, TimeUnit.SECONDS)
+        .writeTimeout(300, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    @Provides
+    @Singleton
     fun provideRetrofit(
         okHttpClient: OkHttpClient,
         moshi: Moshi,

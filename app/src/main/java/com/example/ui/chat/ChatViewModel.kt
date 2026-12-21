@@ -267,6 +267,27 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun stopAndSendRecording() {
+        val peer = boundPeerCode ?: run {
+            recorder.cancelRecording()
+            return
+        }
+        val clip = recorder.stopAndKeep() ?: return
+        _uiState.value = _uiState.value.copy(isSending = true, voiceDraft = null)
+        viewModelScope.launch {
+            val res = messagingRepository.sendVoiceMessage(peer, clip.file, clip.durationMs)
+            clip.file.delete()
+            if (res is SendMessageResult.Failed) {
+                _uiState.value = _uiState.value.copy(
+                    isSending = false,
+                    errorMessage = FormatUtils.formatErrorFa(res.errorCode),
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(isSending = false)
+            }
+        }
+    }
+
     fun cancelRecording() {
         recorder.cancelRecording()
     }

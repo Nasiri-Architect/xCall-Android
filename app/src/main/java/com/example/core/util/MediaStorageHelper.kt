@@ -71,6 +71,23 @@ object MediaStorageHelper {
         return "*/*"
     }
 
+    fun isImageMedia(mimeType: String?, displayName: String?): Boolean {
+        val resolved = resolveMimeType(displayName, mimeType)
+        if (resolved.startsWith("image/")) return true
+        val ext = displayName?.substringAfterLast('.', "")?.trim()?.lowercase(Locale.US).orEmpty()
+        return ext in IMAGE_EXTENSIONS
+    }
+
+    fun isAudioMedia(mimeType: String?, displayName: String?): Boolean {
+        val resolved = resolveMimeType(displayName, mimeType)
+        if (resolved.startsWith("audio/")) return true
+        val ext = displayName?.substringAfterLast('.', "")?.trim()?.lowercase(Locale.US).orEmpty()
+        return ext in AUDIO_EXTENSIONS
+    }
+
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+    private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "amr", "mid", "midi")
+
     /**
      * Saves a local decrypted file to shared device storage using MediaStore
      * without requiring broad storage permissions (API 29+).

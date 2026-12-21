@@ -6,6 +6,7 @@ import com.example.core.crypto.IdentityBackupData
 import com.example.core.crypto.SecureIdentityStore
 import com.example.core.crypto.SodiumCryptoManager
 import com.example.core.crypto.StoredIdentity
+import com.example.core.data.prefs.AppPreferences
 import com.example.core.model.HealthResponse
 import com.example.core.model.RegisterRequest
 import com.example.core.model.RegisterResponse
@@ -17,6 +18,7 @@ import com.example.core.network.safeApiCall
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +28,7 @@ class IdentityRepository @Inject constructor(
     private val apiService: RelayApiService,
     private val identityStore: SecureIdentityStore,
     private val cryptoManager: SodiumCryptoManager,
+    private val appPreferences: AppPreferences,
     private val moshi: Moshi,
 ) {
     val identityFlow: StateFlow<StoredIdentity?> = identityStore.identityFlow
@@ -91,10 +94,11 @@ class IdentityRepository @Inject constructor(
             }
         }
 
-    suspend fun exportEncryptedBackup(password: String): CryptoResult<String> =
+    suspend fun exportEncryptedBackupBinary(password: String): CryptoResult<ByteArray> =
         withContext(Dispatchers.Default) {
             val identity = identityStore.currentIdentity()
                 ?: return@withContext CryptoResult.Failure("not_registered")
+            val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull()
             val data = IdentityBackupData(
                 code = identity.code,
                 authToken = identity.authToken,
@@ -105,6 +109,39 @@ class IdentityRepository @Inject constructor(
                 x25519SecretKey = identity.x25519SecretKeyBase64,
                 createdAt = identity.createdAt,
                 exportedAt = System.currentTimeMillis(),
+                firstName = settings?.firstName?.takeIf { it.isNotBlank() },
+                lastName = settings?.lastName?.takeIf { it.isNotBlank() },
+                bio = settings?.bio?.takeIf { it.isNotBlank() },
+            )
+            cryptoManager.exportEncryptedBackupBinary(data, password)
+        }
+
+    suspend fun importEncryptedBackupBytes(rawBytes: ByteArray, password: String): CryptoResult<StoredIdentity> =
+        withContext(Dispatchers.Default) {
+            when (val result = cryptoManager.importEncryptedBackupBytes(rawBytes, password)) {
+                is CryptoResult.Success -> applyRestoredBackupData(result.value)
+                is CryptoResult.Failure -> result
+            }
+        }
+
+    suspend fun exportEncryptedBackup(password: String): CryptoResult<String> =
+        withContext(Dispatchers.Default) {
+            val identity = identityStore.currentIdentity()
+                ?: return@withContext CryptoResult.Failure("not_registered")
+            val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull()
+            val data = IdentityBackupData(
+                code = identity.code,
+                authToken = identity.authToken,
+                serverUrl = identityStore.getServerBaseUrl(),
+                ed25519PublicKey = identity.ed25519PublicKeyBase64,
+                ed25519SecretKey = identity.ed25519SecretKeyBase64,
+                x25519PublicKey = identity.x25519PublicKeyBase64,
+                x25519SecretKey = identity.x25519SecretKeyBase64,
+                createdAt = identity.createdAt,
+                exportedAt = System.currentTimeMillis(),
+                firstName = settings?.firstName?.takeIf { it.isNotBlank() },
+                lastName = settings?.lastName?.takeIf { it.isNotBlank() },
+                bio = settings?.bio?.takeIf { it.isNotBlank() },
             )
             cryptoManager.exportEncryptedBackup(data, password)
         }
@@ -112,27 +149,35 @@ class IdentityRepository @Inject constructor(
     suspend fun importEncryptedBackup(json: String, password: String): CryptoResult<StoredIdentity> =
         withContext(Dispatchers.Default) {
             when (val result = cryptoManager.importEncryptedBackup(json, password)) {
-                is CryptoResult.Success -> {
-                    val data = result.value
-                    if (!UserCode.isValid(data.code) || data.authToken.isBlank()) {
-                        return@withContext CryptoResult.Failure("invalid_backup_data")
-                    }
-                    ServerUrlValidator.normalizeHttpsBaseUrl(data.serverUrl)?.let {
-                        identityStore.setServerBaseUrl(it)
-                    }
-                    val restored = StoredIdentity(
-                        code = data.code.uppercase(),
-                        authToken = data.authToken,
-                        ed25519PublicKeyBase64 = data.ed25519PublicKey,
-                        ed25519SecretKeyBase64 = data.ed25519SecretKey,
-                        x25519PublicKeyBase64 = data.x25519PublicKey,
-                        x25519SecretKeyBase64 = data.x25519SecretKey,
-                        createdAt = data.createdAt,
-                    )
-                    identityStore.saveIdentity(restored)
-                    CryptoResult.Success(restored)
-                }
+                is CryptoResult.Success -> applyRestoredBackupData(result.value)
                 is CryptoResult.Failure -> result
             }
         }
+
+    private suspend fun applyRestoredBackupData(data: IdentityBackupData): CryptoResult<StoredIdentity> {
+        if (!UserCode.isValid(data.code) || data.authToken.isBlank()) {
+            return CryptoResult.Failure("invalid_backup_data")
+        }
+        ServerUrlValidator.normalizeHttpsBaseUrl(data.serverUrl)?.let {
+            identityStore.setServerBaseUrl(it)
+        }
+        val restored = StoredIdentity(
+            code = data.code.uppercase(),
+            authToken = data.authToken,
+            ed25519PublicKeyBase64 = data.ed25519PublicKey,
+            ed25519SecretKeyBase64 = data.ed25519SecretKey,
+            x25519PublicKeyBase64 = data.x25519PublicKey,
+            x25519SecretKeyBase64 = data.x25519SecretKey,
+            createdAt = data.createdAt,
+        )
+        identityStore.saveIdentity(restored)
+        if (!data.firstName.isNullOrBlank() || !data.lastName.isNullOrBlank() || !data.bio.isNullOrBlank()) {
+            appPreferences.updateProfile(
+                firstName = data.firstName.orEmpty(),
+                lastName = data.lastName.orEmpty(),
+                bio = data.bio.orEmpty(),
+            )
+        }
+        return CryptoResult.Success(restored)
+    }
 }

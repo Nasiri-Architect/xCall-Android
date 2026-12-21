@@ -12,6 +12,7 @@ import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.data.repository.IdentityRepository
+import com.example.core.data.repository.MessagingRepository
 import com.example.core.network.ApiResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ sealed interface SettingsNotice {
     data object PinSaved : SettingsNotice
     data object PinInvalid : SettingsNotice
     data object BackupCreated : SettingsNotice
+    data object ProfileSaved : SettingsNotice
     data class BackupRestored(val code: String) : SettingsNotice
     data class ErrorCode(val code: String) : SettingsNotice
 }
@@ -43,6 +45,7 @@ data class HealthCheckState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val identityRepository: IdentityRepository,
+    private val messagingRepository: MessagingRepository,
     private val appPreferences: AppPreferences,
 ) : ViewModel() {
 
@@ -62,8 +65,11 @@ class SettingsViewModel @Inject constructor(
     private val _healthState = MutableStateFlow(HealthCheckState())
     val healthState: StateFlow<HealthCheckState> = _healthState.asStateFlow()
 
-    private val _exportedBackupJson = MutableStateFlow<String?>(null)
-    val exportedBackupJson: StateFlow<String?> = _exportedBackupJson.asStateFlow()
+    private val _exportedBackupBytes = MutableStateFlow<ByteArray?>(null)
+    val exportedBackupBytes: StateFlow<ByteArray?> = _exportedBackupBytes.asStateFlow()
+
+    val myCode: String
+        get() = identityRepository.currentIdentity()?.code.orEmpty()
 
     fun saveServerUrl(url: String): Boolean {
         val ok = identityRepository.updateServerBaseUrl(url)
@@ -142,12 +148,33 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setLanguage(language) }
     }
 
+    fun saveProfile(firstName: String, lastName: String, bio: String) {
+        viewModelScope.launch {
+            appPreferences.updateProfile(firstName, lastName, bio)
+            messagingRepository.broadcastMyProfileToAllContacts()
+            _notice.value = SettingsNotice.ProfileSaved
+        }
+    }
+
     fun exportBackup(password: String) {
         viewModelScope.launch {
-            when (val res = identityRepository.exportEncryptedBackup(password)) {
+            when (val res = identityRepository.exportEncryptedBackupBinary(password)) {
                 is CryptoResult.Success -> {
-                    _exportedBackupJson.value = res.value
+                    _exportedBackupBytes.value = res.value
                     _notice.value = SettingsNotice.BackupCreated
+                }
+                is CryptoResult.Failure -> {
+                    _notice.value = SettingsNotice.ErrorCode(res.reason)
+                }
+            }
+        }
+    }
+
+    fun restoreBackupBytes(rawBytes: ByteArray, password: String) {
+        viewModelScope.launch {
+            when (val res = identityRepository.importEncryptedBackupBytes(rawBytes, password)) {
+                is CryptoResult.Success -> {
+                    _notice.value = SettingsNotice.BackupRestored(res.value.code)
                 }
                 is CryptoResult.Failure -> {
                     _notice.value = SettingsNotice.ErrorCode(res.reason)
@@ -170,7 +197,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearExportedBackup() {
-        _exportedBackupJson.value = null
+        _exportedBackupBytes.value = null
     }
 
     fun clearNotice() {

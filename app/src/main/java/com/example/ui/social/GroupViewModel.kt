@@ -127,17 +127,38 @@ class GroupViewModel @Inject constructor(
         }
     }
 
-    fun startVoiceRecording() {
+    fun startVoiceRecording(locked: Boolean = false) {
         playerController.pause()
         discardVoiceDraft()
-        if (!recorder.startRecording(locked = true)) {
+        if (!recorder.startRecording(locked = locked)) {
             _uiState.value = _uiState.value.copy(errorMessage = "Could not start recording.")
         }
+    }
+
+    fun lockVoiceRecording() {
+        recorder.lockRecording()
     }
 
     fun stopRecordingForPreview() {
         val clip = recorder.stopAndKeep() ?: return
         _uiState.value = _uiState.value.copy(voiceDraft = clip)
+    }
+
+    fun stopAndSendRecording() {
+        val groupId = boundGroupId ?: run {
+            recorder.cancelRecording()
+            return
+        }
+        val clip = recorder.stopAndKeep() ?: return
+        _uiState.value = _uiState.value.copy(isSending = true, voiceDraft = null)
+        viewModelScope.launch {
+            val res = socialRepository.sendGroupVoice(groupId, clip.file, clip.durationMs)
+            clip.file.delete()
+            _uiState.value = _uiState.value.copy(
+                isSending = false,
+                errorMessage = res.exceptionOrNull()?.message,
+            )
+        }
     }
 
     fun cancelRecording() {

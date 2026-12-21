@@ -2,6 +2,37 @@
 
 All notable changes to **xMessenger** are documented in this file.
 
+## [0.8.0] - 2026-12-21
+- **Previous version:** `0.7.1`
+- **Category:** MINOR (User Profile & Contact Request Metadata, 250 MB Streaming Media, In-App Audio/Image Player, Binary Encrypted Backups `.xmbak`, Hold-to-Record Voice Gestures)
+
+### Added
+- **Editable User Profile & Contact Request Details:**
+  - Added a **My Profile** section in Settings (`First name`, `Last name`, `About / Bio`) persisted in `AppPreferences`.
+  - Automatically sends optional `sender_name` and `sender_bio` with outgoing contact requests and displays them on incoming request cards and contact rows (`localAlias` overrides `remoteName`, which falls back to `code`).
+  - Added E2EE `ACTION_PROFILE_SHARE` envelopes so accepted peers sync updated names and bios automatically after acceptance and whenever a user saves their profile.
+  - Upgraded Room database to `version = 3` with non-destructive `MIGRATION_2_3`.
+- **250 MB Streaming File Transfers:**
+  - Raised `MAX_BLOB_PLAINTEXT_BYTES` from `20 MB` to `250 MB`.
+  - Added streaming disk-to-disk encryption/decryption (`encryptBlobFile` / `decryptBlobFile` using 4 MB `"XMB1"` chunks above 16 MB, keeping full backward compatibility with legacy single-shot blobs) and streaming `FileInputStream` uploads with throttled progress updates via a dedicated `@Named("blob") OkHttpClient` (300 s read/write timeouts).
+- **In-App Music/Audio Playback & Reliable Image Display:**
+  - Added `MediaStorageHelper.isImageMedia` and `isAudioMedia` with filename extension fallbacks when MIME type is missing or `application/octet-stream`.
+  - Added inline **Music/Audio Player Cards** inside direct chats and groups with Play/Pause/Download, seek `Slider`, elapsed/total timer, speed toggle (`1x`/`1.5x`/`2x`), and `MoreVert` action menu.
+  - Updated `VoicePlayerController` audio attributes to `CONTENT_TYPE_MUSIC` for smooth music playback.
+  - Routed image attachments through `isImageMedia` for inline preview, auto-download, full-screen viewer, and Media Manager categorization.
+- **Encrypted Binary Account Backup (`.xmbak` v2):**
+  - Replaced plaintext readable JSON exports with binary `"XMBK"` v2 files (`Argon2id` + `XChaCha20-Poly1305-IETF` AEAD bound to the full header, including profile fields).
+  - Removed plaintext backup clipboard copy and added direct `.xmbak` file save and share actions.
+  - Restoring remains backward-compatible with legacy v1 `.json` backups.
+- **WhatsApp/Telegram-Style Voice Recording Gestures:**
+  - Added `HoldToRecordMicButton` and `VoiceRecordingStatusBar` in both direct chats and groups: **Hold** to record, **Release** (`>= 400 ms`) to stop & send immediately, **Slide physically LEFT** toward the Trash icon to cancel (preserved correctly even in RTL Persian mode), and **Slide UP** to lock hands-free recording.
+
+### Changed
+- Bumped `versionCode = 9`, `versionName = "0.8.0"`.
+
+### Known Limitations
+- Pre-acceptance display of `sender_name` and `sender_bio` on incoming contact requests requires `RelayServer` to persist and forward those optional fields (`POST /contacts/request`, `GET /contacts/requests`, and WS `contact_request`); older `RelayServer v1.1.0` ignores unknown fields gracefully while post-acceptance E2EE profile sync works automatically.
+
 ## [0.7.1] - 2026-12-19
 - **Previous version:** `0.7.0`
 - **Category:** PATCH (Initial Permission Prompt, Silent Background Notification & Reliable File Opening/Menu)

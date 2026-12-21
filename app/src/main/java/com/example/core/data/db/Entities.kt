@@ -18,9 +18,13 @@ data class ContactEntity(
     @ColumnInfo(name = "ed25519_public_key") val ed25519PublicKey: String? = null,
     @ColumnInfo(name = "x25519_public_key") val x25519PublicKey: String? = null,
     @ColumnInfo(name = "keys_updated_at") val keysUpdatedAt: Long = 0L,
+    @ColumnInfo(name = "remote_name") val remoteName: String? = null,
+    @ColumnInfo(name = "remote_bio") val remoteBio: String? = null,
 ) {
     val displayName: String
-        get() = localAlias?.takeIf { it.isNotBlank() } ?: code
+        get() = localAlias?.takeIf { it.isNotBlank() }
+            ?: remoteName?.takeIf { it.isNotBlank() }
+            ?: code
 }
 
 @Entity(tableName = "contact_requests")
@@ -29,6 +33,8 @@ data class ContactRequestEntity(
     @ColumnInfo(name = "code") val code: String,
     @ColumnInfo(name = "direction") val direction: String, // "incoming" | "outgoing"
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "sender_name") val senderName: String? = null,
+    @ColumnInfo(name = "sender_bio") val senderBio: String? = null,
 )
 
 @Entity(

@@ -138,6 +138,8 @@ sealed interface WsServerFrame {
     data class ContactRequest(
         val from: String,
         val ts: Long,
+        val senderName: String? = null,
+        val senderBio: String? = null,
     ) : WsServerFrame
 
     data class ContactAccepted(
@@ -338,6 +340,8 @@ class WsFrameCodec @Inject constructor(
             "contact_request" -> WsServerFrame.ContactRequest(
                 from = map.stringValue("from"),
                 ts = map.longValue("ts"),
+                senderName = (map["sender_name"] as? String)?.takeIf { it.isNotBlank() },
+                senderBio = (map["sender_bio"] as? String)?.takeIf { it.isNotBlank() },
             )
             "contact_accepted" -> WsServerFrame.ContactAccepted(
                 code = map.stringValue("code"),

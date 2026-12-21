@@ -63,6 +63,26 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    fun restoreFromBackupBytes(rawBytes: ByteArray, password: String) {
+        if (rawBytes.isEmpty() || password.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorCode = "invalid_backup_data")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isRestoring = true, errorCode = null)
+            when (val result = identityRepository.importEncryptedBackupBytes(rawBytes, password)) {
+                is CryptoResult.Success -> _uiState.value = _uiState.value.copy(
+                    isRestoring = false,
+                    registeredCode = result.value.code,
+                )
+                is CryptoResult.Failure -> _uiState.value = _uiState.value.copy(
+                    isRestoring = false,
+                    errorCode = result.reason,
+                )
+            }
+        }
+    }
+
     fun restoreFromBackup(json: String, password: String) {
         if (json.isBlank() || password.isBlank()) {
             _uiState.value = _uiState.value.copy(errorCode = "invalid_backup_data")

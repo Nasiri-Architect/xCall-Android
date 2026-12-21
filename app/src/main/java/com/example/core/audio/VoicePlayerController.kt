@@ -93,7 +93,7 @@ class VoicePlayerController @Inject constructor() {
     private fun resume() {
         val mp = player ?: return
         runCatching {
-            mp.playbackParams = PlaybackParams().setSpeed(_state.value.speed)
+            runCatching { mp.playbackParams = PlaybackParams().setSpeed(_state.value.speed) }
             mp.start()
             _state.value = _state.value.copy(isPlaying = true, error = null)
             startProgressLoop()
@@ -120,7 +120,7 @@ class VoicePlayerController @Inject constructor() {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build(),
                 )
                 setDataSource(file.absolutePath)
@@ -134,11 +134,13 @@ class VoicePlayerController @Inject constructor() {
                 }
                 setOnErrorListener { _, _, _ ->
                     stop()
-                    _state.value = _state.value.copy(error = "خطا در پخش پیام صوتی")
+                    _state.value = _state.value.copy(error = "Audio playback error")
                     true
                 }
                 prepare()
-                playbackParams = PlaybackParams().setSpeed(speed)
+                if (speed != 1.0f) {
+                    runCatching { playbackParams = PlaybackParams().setSpeed(speed) }
+                }
                 start()
             }
             player = mp

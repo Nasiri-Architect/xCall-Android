@@ -245,13 +245,22 @@ class RelayWebSocketManager @Inject constructor(
                 contactsRepository.applyPresenceUpdate(frame.code, frame.online, frame.ts)
             }
             is WsServerFrame.ContactRequest -> {
-                contactsRepository.handleIncomingContactRequest(frame.from, frame.ts)
+                contactsRepository.handleIncomingContactRequest(
+                    from = frame.from,
+                    ts = frame.ts,
+                    senderName = frame.senderName,
+                    senderBio = frame.senderBio,
+                )
                 if (notificationsEnabled()) {
-                    notificationHelper.showContactRequestNotification(frame.from, currentLanguage())
+                    val label = frame.senderName?.takeIf { it.isNotBlank() }?.let { "$it (${frame.from})" } ?: frame.from
+                    notificationHelper.showContactRequestNotification(label, currentLanguage())
                 }
             }
             is WsServerFrame.ContactAccepted -> {
                 contactsRepository.handleContactAccepted(frame.code, frame.online, frame.ts)
+                scope.launch {
+                    runCatching { messagingRepository.shareMyProfileWithPeer(frame.code) }
+                }
             }
             is WsServerFrame.MessageSent -> {
                 messagingRepository.handleMessageSent(frame)

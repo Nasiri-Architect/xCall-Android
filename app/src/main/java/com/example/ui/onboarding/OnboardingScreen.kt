@@ -294,7 +294,11 @@ fun OnboardingScreen(
             context = context,
             isLoading = state.isRestoring,
             onDismiss = { showRestoreDialog = false },
-            onConfirm = { json, pass ->
+            onConfirmBytes = { bytes, pass ->
+                viewModel.restoreFromBackupBytes(bytes, pass)
+                showRestoreDialog = false
+            },
+            onConfirmLegacyJson = { json, pass ->
                 viewModel.restoreFromBackup(json, pass)
                 showRestoreDialog = false
             },
@@ -307,9 +311,12 @@ private fun RestoreBackupDialog(
     context: android.content.Context,
     isLoading: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (json: String, password: String) -> Unit,
+    onConfirmBytes: (rawBytes: ByteArray, password: String) -> Unit,
+    onConfirmLegacyJson: (json: String, password: String) -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    var selectedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var selectedFileName by remember { mutableStateOf<String?>(null) }
     var backupText by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -318,9 +325,18 @@ private fun RestoreBackupDialog(
     ) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()?.let { content ->
-                backupText = content
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val name = context.contentResolver.query(
+                    uri,
+                    arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    selectedBytes = bytes
+                    selectedFileName = name ?: "backup.xmbak"
+                }
             }
         }
     }
@@ -335,21 +351,30 @@ private fun RestoreBackupDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
-                    onClick = { filePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onClick = { filePicker.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(strings.chooseBackupFile)
                 }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    OutlinedTextField(
-                        value = backupText,
-                        onValueChange = { backupText = it },
-                        label = { Text(strings.backupContentLabel) },
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
+                selectedFileName?.let { name ->
+                    Text(
+                        text = strings.backupFileSelected(name),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
+                }
+                if (selectedBytes == null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = backupText,
+                            onValueChange = { backupText = it },
+                            label = { Text(strings.backupContentLabel) },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = password,
@@ -363,8 +388,12 @@ private fun RestoreBackupDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(backupText, password) },
-                enabled = backupText.isNotBlank() && password.isNotBlank() && !isLoading,
+                onClick = {
+                    val bytes = selectedBytes
+                    if (bytes != null) onConfirmBytes(bytes, password)
+                    else onConfirmLegacyJson(backupText, password)
+                },
+                enabled = (selectedBytes != null || backupText.isNotBlank()) && password.isNotBlank() && !isLoading,
             ) {
                 Text(strings.restoreAction)
             }

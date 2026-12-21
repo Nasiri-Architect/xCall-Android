@@ -286,15 +286,13 @@ class MessagingRepository @Inject constructor(
         if (!oggFile.exists() || oggFile.length() == 0L) {
             return@withContext SendMessageResult.Failed("empty_voice_file")
         }
-        val plainBytes = oggFile.readBytes()
         val storedLocalCopy = File(decryptedMediaDir, "voice_${System.currentTimeMillis()}.ogg")
-        storedLocalCopy.writeBytes(plainBytes)
+        oggFile.copyTo(storedLocalCopy, overwrite = true)
 
         uploadAndSendBlobMessage(
             recipientCode = recipientCode,
             kind = MessageEntity.KIND_VOICE,
             blobKind = BlobTransferClient.BlobKind.VOICE,
-            plainBytes = plainBytes,
             mimeType = "audio/ogg; codecs=opus",
             fileName = storedLocalCopy.name,
             durationMs = durationMs,
@@ -309,23 +307,10 @@ class MessagingRepository @Inject constructor(
         caption: String? = null,
     ): SendMessageResult = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+        val rawMime = resolver.getType(uri)
         val fileName = resolveDisplayName(uri) ?: "file_${System.currentTimeMillis()}"
-
-        val plainBytes = try {
-            resolver.openInputStream(uri)?.use { stream ->
-                val bytes = stream.readBytes()
-                if (bytes.size > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
-                    return@withContext SendMessageResult.Failed("blob_too_large")
-                }
-                bytes
-            } ?: return@withContext SendMessageResult.Failed("cannot_open_file")
-        } catch (_: Throwable) {
-            return@withContext SendMessageResult.Failed("cannot_read_file")
-        }
-
-        if (plainBytes.isEmpty()) {
-            return@withContext SendMessageResult.Failed("empty_blob")
+        val mimeType = MediaStorageHelper.resolveMimeType(fileName, rawMime).let {
+            if (it == "*/*") "application/octet-stream" else it
         }
 
         val safeExt = fileName.substringAfterLast('.', "").take(8)
@@ -334,13 +319,41 @@ class MessagingRepository @Inject constructor(
         } else {
             "media_${System.currentTimeMillis()}"
         }
-        val storedLocalCopy = File(decryptedMediaDir, localName).apply { writeBytes(plainBytes) }
+        val storedLocalCopy = File(decryptedMediaDir, localName)
+
+        val copiedBytes = try {
+            resolver.openInputStream(uri)?.use { input ->
+                var total = 0L
+                val buffer = ByteArray(64 * 1024)
+                storedLocalCopy.outputStream().use { out ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read.toLong()
+                        if (total > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
+                            storedLocalCopy.delete()
+                            return@withContext SendMessageResult.Failed("blob_too_large")
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+                total
+            } ?: return@withContext SendMessageResult.Failed("cannot_open_file")
+        } catch (_: Throwable) {
+            storedLocalCopy.delete()
+            return@withContext SendMessageResult.Failed("cannot_read_file")
+        }
+
+        if (copiedBytes <= 0L) {
+            storedLocalCopy.delete()
+            return@withContext SendMessageResult.Failed("empty_blob")
+        }
 
         uploadAndSendBlobMessage(
             recipientCode = recipientCode,
             kind = MessageEntity.KIND_FILE,
             blobKind = BlobTransferClient.BlobKind.FILE,
-            plainBytes = plainBytes,
             mimeType = mimeType,
             fileName = fileName,
             durationMs = null,
@@ -357,7 +370,6 @@ class MessagingRepository @Inject constructor(
         recipientCode: String,
         kind: String,
         blobKind: BlobTransferClient.BlobKind,
-        plainBytes: ByteArray,
         mimeType: String,
         fileName: String,
         durationMs: Long?,
@@ -370,6 +382,7 @@ class MessagingRepository @Inject constructor(
         val now = System.currentTimeMillis()
         val clientMsgId = generateClientMsgId()
         val cleanCaption = caption?.trim()?.takeIf { it.isNotEmpty() }
+        val fileSizeBytes = localPreviewFile.length()
 
         val localId = messageDao.insert(
             MessageEntity(
@@ -381,7 +394,7 @@ class MessagingRepository @Inject constructor(
                 text = cleanCaption,
                 mimeType = mimeType,
                 fileName = fileName,
-                sizeBytes = plainBytes.size.toLong(),
+                sizeBytes = fileSizeBytes,
                 durationMs = durationMs,
                 localFilePath = localPreviewFile.absolutePath,
                 blobState = MessageEntity.BLOB_PENDING_UPLOAD,
@@ -405,36 +418,43 @@ class MessagingRepository @Inject constructor(
             }
         }
 
-        val encryptedBlob = when (val result = cryptoManager.encryptBlobBytes(plainBytes)) {
+        val tempEncryptedFile = File(context.cacheDir, "upload_${clientMsgId}.enc")
+        val encryptedBlob = when (val result = cryptoManager.encryptBlobFile(localPreviewFile, tempEncryptedFile)) {
             is CryptoResult.Success -> result.value
             is CryptoResult.Failure -> {
+                tempEncryptedFile.delete()
                 clearUploadProgress(localId)
                 messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, result.reason)
                 return SendMessageResult.Failed(result.reason)
             }
         }
 
-        val uploadResult = blobTransferClient.uploadEncryptedBlob(
-            recipientCode = recipientCode,
-            kind = blobKind,
-            encryptedBytes = encryptedBlob.ciphertext,
-            onProgress = { written, total ->
-                val fraction = if (total > 0L) (written.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
-                setUploadProgress(localId, fraction.coerceIn(0.03f, 0.99f))
-            },
-        )
-        val uploadResponse = when (uploadResult) {
-            is ApiResult.Success -> uploadResult.data
-            is ApiResult.HttpError -> {
-                clearUploadProgress(localId)
-                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, uploadResult.errorCode)
-                return SendMessageResult.Failed(uploadResult.errorCode)
+        val uploadResponse = try {
+            when (
+                val uploadResult = blobTransferClient.uploadEncryptedBlobFile(
+                    recipientCode = recipientCode,
+                    kind = blobKind,
+                    encryptedFile = tempEncryptedFile,
+                    onProgress = { written, total ->
+                        val fraction = if (total > 0L) (written.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                        setUploadProgress(localId, fraction.coerceIn(0.03f, 0.99f))
+                    },
+                )
+            ) {
+                is ApiResult.Success -> uploadResult.data
+                is ApiResult.HttpError -> {
+                    clearUploadProgress(localId)
+                    messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, uploadResult.errorCode)
+                    return SendMessageResult.Failed(uploadResult.errorCode)
+                }
+                is ApiResult.NetworkError -> {
+                    clearUploadProgress(localId)
+                    messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, "blob_upload_network_error")
+                    return SendMessageResult.Failed("blob_upload_network_error")
+                }
             }
-            is ApiResult.NetworkError -> {
-                clearUploadProgress(localId)
-                messageDao.updateStatus(clientMsgId, MessageEntity.STATUS_FAILED, "blob_upload_network_error")
-                return SendMessageResult.Failed("blob_upload_network_error")
-            }
+        } finally {
+            runCatching { tempEncryptedFile.delete() }
         }
 
         val envelope = MessageEnvelope(
@@ -558,6 +578,14 @@ class MessagingRepository @Inject constructor(
                             }
                             return@withContext IncomingMessageOutcome.Ignored
                         }
+                        MessageEnvelope.ACTION_PROFILE_SHARE -> {
+                            contactsRepository.updateRemoteProfile(
+                                code = frame.from,
+                                remoteName = env.profileName,
+                                remoteBio = env.profileBio,
+                            )
+                            return@withContext IncomingMessageOutcome.Ignored
+                        }
                         else -> {
                             return@withContext IncomingMessageOutcome.ControlEnvelope(
                                 senderCode = frame.from,
@@ -621,7 +649,7 @@ class MessagingRepository @Inject constructor(
             val saved = messageEntity.copy(localId = insertedId)
             val autoDownloadVoice = runCatching { appPreferences.settingsFlow.first().autoDownloadVoice }
                 .getOrDefault(true)
-            val isImage = saved.mimeType?.startsWith("image/") == true
+            val isImage = MediaStorageHelper.isImageMedia(saved.mimeType, saved.fileName)
             if ((autoDownloadVoice && saved.kind == MessageEntity.KIND_VOICE || isImage) &&
                 saved.blobId != null &&
                 saved.blobKey != null &&
@@ -677,14 +705,12 @@ class MessagingRepository @Inject constructor(
                 }
             }
 
-        val ciphertextBytes = encryptedFile.readBytes()
-        when (val decrypted = cryptoManager.decryptBlobBytes(ciphertextBytes, blobKey, blobNonce)) {
+        val safeName = sanitizeLocalFileName(
+            message.fileName ?: if (message.kind == MessageEntity.KIND_VOICE) "voice_${localId}.ogg" else "file_${localId}",
+        )
+        val outFile = File(decryptedMediaDir, "${blobId}_$safeName")
+        when (val decrypted = cryptoManager.decryptBlobFile(encryptedFile, outFile, blobKey, blobNonce)) {
             is CryptoResult.Success -> {
-                val safeName = sanitizeLocalFileName(
-                    message.fileName ?: if (message.kind == MessageEntity.KIND_VOICE) "voice_${localId}.ogg" else "file_${localId}",
-                )
-                val outFile = File(decryptedMediaDir, "${blobId}_$safeName")
-                outFile.writeBytes(decrypted.value)
                 messageDao.updateBlobPaths(
                     localId = localId,
                     encryptedPath = encryptedFile.absolutePath,
@@ -704,6 +730,29 @@ class MessagingRepository @Inject constructor(
                 )
                 decrypted
             }
+        }
+    }
+
+    suspend fun shareMyProfileWithPeer(peerCode: String) = withContext(Dispatchers.IO) {
+        val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull() ?: return@withContext
+        val fullName = settings.fullName.takeIf { it.isNotBlank() }
+        val bio = settings.bio.trim().takeIf { it.isNotBlank() }
+        if (fullName == null && bio == null) return@withContext
+        val env = MessageEnvelope(
+            kind = MessageEntity.KIND_TEXT,
+            action = MessageEnvelope.ACTION_PROFILE_SHARE,
+            profileName = fullName,
+            profileBio = bio,
+        )
+        runCatching {
+            sendControlEnvelope(peerCode, env, MessageEntity.KIND_TEXT, null)
+        }
+    }
+
+    suspend fun broadcastMyProfileToAllContacts() = withContext(Dispatchers.IO) {
+        val contacts = runCatching { contactsRepository.observeAcceptedContacts().first() }.getOrDefault(emptyList())
+        contacts.forEach { contact ->
+            shareMyProfileWithPeer(contact.code)
         }
     }
 

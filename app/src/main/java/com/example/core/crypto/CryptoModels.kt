@@ -86,6 +86,8 @@ data class MessageEnvelope(
     @Json(name = "story_bg") val storyBgColor: String? = null,
     @Json(name = "story_exp") val storyExpiresAt: Long? = null,
     @Json(name = "edited_at") val editedAt: Long? = null,
+    @Json(name = "profile_name") val profileName: String? = null,
+    @Json(name = "profile_bio") val profileBio: String? = null,
 ) {
     companion object {
         const val ACTION_EDIT = "edit"
@@ -96,6 +98,7 @@ data class MessageEnvelope(
         const val ACTION_GROUP_DELETE = "group_delete"
         const val ACTION_STORY_POST = "story_post"
         const val ACTION_STORY_DELETE = "story_delete"
+        const val ACTION_PROFILE_SHARE = "profile_share"
     }
 }
 
@@ -119,6 +122,9 @@ data class IdentityBackupData(
     @Json(name = "x25519_secret_key") val x25519SecretKey: String,
     @Json(name = "created_at") val createdAt: Long,
     @Json(name = "exported_at") val exportedAt: Long,
+    @Json(name = "first_name") val firstName: String? = null,
+    @Json(name = "last_name") val lastName: String? = null,
+    @Json(name = "bio") val bio: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

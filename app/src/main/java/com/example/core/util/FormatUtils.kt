@@ -98,7 +98,7 @@ object FormatUtils {
         "invalid_server_url" -> "Invalid server URL. It must start with https://."
         "rate_limit_exceeded" -> "Too many attempts. Please wait a moment."
         "not_an_accepted_contact" -> "This person is not in your contacts yet."
-        "blob_too_large" -> "File exceeds the 20 MB limit."
+        "blob_too_large" -> "File exceeds the 250 MB limit."
         "blob_expired" -> "This file has expired."
         "not_found" -> "Not found."
         "password_too_short" -> "Password must be at least 8 characters."

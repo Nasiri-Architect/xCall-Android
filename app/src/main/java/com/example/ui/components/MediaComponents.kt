@@ -301,7 +301,8 @@ data class ManagedMediaItem(
     val timestamp: Long,
     val localFile: File?,
 ) {
-    val isImage: Boolean get() = !isVoice && mimeType?.startsWith("image/") == true
+    val isImage: Boolean get() = !isVoice && com.example.core.util.MediaStorageHelper.isImageMedia(mimeType, title)
+    val isAudio: Boolean get() = isVoice || com.example.core.util.MediaStorageHelper.isAudioMedia(mimeType, title)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -321,8 +322,8 @@ fun MediaManagerSheet(
     var tabIndex by remember { mutableIntStateOf(0) }
 
     val photos = remember(items) { items.filter { it.isImage } }
-    val voices = remember(items) { items.filter { it.isVoice } }
-    val files = remember(items) { items.filter { !it.isVoice && !it.isImage } }
+    val voices = remember(items) { items.filter { it.isAudio } }
+    val files = remember(items) { items.filter { !it.isAudio && !it.isImage } }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(

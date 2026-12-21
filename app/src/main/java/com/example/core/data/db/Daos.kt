@@ -33,6 +33,9 @@ interface ContactDao {
     @Query("UPDATE contacts SET local_alias = :alias WHERE code = :code")
     suspend fun updateLocalAlias(code: String, alias: String?)
 
+    @Query("UPDATE contacts SET remote_name = :remoteName, remote_bio = :remoteBio WHERE code = :code")
+    suspend fun updateRemoteProfile(code: String, remoteName: String?, remoteBio: String?)
+
     @Query("UPDATE contacts SET is_online = :online, last_seen = :lastSeen WHERE code = :code")
     suspend fun updatePresence(code: String, online: Boolean, lastSeen: Long)
 
@@ -64,6 +67,12 @@ interface ContactRequestDao {
 
     @Query("SELECT * FROM contact_requests WHERE direction = 'outgoing' ORDER BY created_at DESC")
     fun observeOutgoing(): Flow<List<ContactRequestEntity>>
+
+    @Query("SELECT * FROM contact_requests WHERE code = :code LIMIT 1")
+    suspend fun getByCode(code: String): ContactRequestEntity?
+
+    @Query("UPDATE contact_requests SET sender_name = :senderName, sender_bio = :senderBio WHERE code = :code")
+    suspend fun updateSenderProfile(code: String, senderName: String?, senderBio: String?)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(request: ContactRequestEntity)

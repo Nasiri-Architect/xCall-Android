@@ -41,6 +41,8 @@ data class UserKeysResponse(
 @JsonClass(generateAdapter = true)
 data class ContactCodeRequest(
     @Json(name = "code") val code: String,
+    @Json(name = "sender_name") val senderName: String? = null,
+    @Json(name = "sender_bio") val senderBio: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -65,6 +67,8 @@ data class ContactsListResponse(
 data class PendingContactRequestDto(
     @Json(name = "code") val code: String,
     @Json(name = "created_at") val createdAt: Long,
+    @Json(name = "sender_name") val senderName: String? = null,
+    @Json(name = "sender_bio") val senderBio: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -7,6 +7,7 @@ import com.example.core.data.db.ContactDao
 import com.example.core.data.db.ContactEntity
 import com.example.core.data.db.ContactRequestDao
 import com.example.core.data.db.ContactRequestEntity
+import com.example.core.data.prefs.AppPreferences
 import com.example.core.model.ContactActionResponse
 import com.example.core.model.ContactCodeRequest
 import com.example.core.model.PresenceContactPayload
@@ -17,6 +18,7 @@ import com.example.core.network.safeApiCall
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +33,7 @@ class ContactsRepository @Inject constructor(
     private val contactDao: ContactDao,
     private val requestDao: ContactRequestDao,
     private val cryptoManager: SodiumCryptoManager,
+    private val appPreferences: AppPreferences,
     private val moshi: Moshi,
 ) {
     fun observeAcceptedContacts(): Flow<List<ContactEntity>> = contactDao.observeAcceptedContacts()
@@ -52,6 +55,19 @@ class ContactsRepository @Inject constructor(
         }
     }
 
+    suspend fun updateRemoteProfile(code: String, remoteName: String?, remoteBio: String?) {
+        val cleanName = remoteName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+        val cleanBio = remoteBio?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+        val existing = contactDao.getByCode(code)
+        if (existing != null) {
+            contactDao.updateRemoteProfile(code, cleanName ?: existing.remoteName, cleanBio ?: existing.remoteBio)
+        } else {
+            contactDao.upsert(
+                ContactEntity(code = code, remoteName = cleanName, remoteBio = cleanBio),
+            )
+        }
+    }
+
     suspend fun refreshContactsAndRequests(): ApiResult<Unit> = withContext(Dispatchers.IO) {
         val contactsRes = safeApiCall(moshi) { apiService.getContacts() }
         val blockedRes = safeApiCall(moshi) { apiService.getBlockedContacts() }
@@ -70,6 +86,8 @@ class ContactsRepository @Inject constructor(
                     ed25519PublicKey = existing?.ed25519PublicKey,
                     x25519PublicKey = existing?.x25519PublicKey,
                     keysUpdatedAt = existing?.keysUpdatedAt ?: 0L,
+                    remoteName = existing?.remoteName,
+                    remoteBio = existing?.remoteBio,
                 )
             }
             contactDao.upsertAll(merged)
@@ -87,13 +105,30 @@ class ContactsRepository @Inject constructor(
         }
 
         if (requestsRes is ApiResult.Success) {
+            val existingIncoming = mutableMapOf<String, ContactRequestEntity>()
+            requestsRes.data.incoming.forEach { dto ->
+                requestDao.getByCode(dto.code)?.let { existingIncoming[dto.code] = it }
+            }
             requestDao.clearByDirection(DIRECTION_INCOMING)
             requestDao.clearByDirection(DIRECTION_OUTGOING)
-            val incoming = requestsRes.data.incoming.map {
-                ContactRequestEntity(it.code, DIRECTION_INCOMING, it.createdAt)
+            val incoming = requestsRes.data.incoming.map { dto ->
+                val prev = existingIncoming[dto.code]
+                ContactRequestEntity(
+                    code = dto.code,
+                    direction = DIRECTION_INCOMING,
+                    createdAt = dto.createdAt,
+                    senderName = dto.senderName?.takeIf { it.isNotBlank() } ?: prev?.senderName,
+                    senderBio = dto.senderBio?.takeIf { it.isNotBlank() } ?: prev?.senderBio,
+                )
             }
-            val outgoing = requestsRes.data.outgoing.map {
-                ContactRequestEntity(it.code, DIRECTION_OUTGOING, it.createdAt)
+            val outgoing = requestsRes.data.outgoing.map { dto ->
+                ContactRequestEntity(
+                    code = dto.code,
+                    direction = DIRECTION_OUTGOING,
+                    createdAt = dto.createdAt,
+                    senderName = dto.senderName?.takeIf { it.isNotBlank() },
+                    senderBio = dto.senderBio?.takeIf { it.isNotBlank() },
+                )
             }
             requestDao.upsertAll(incoming + outgoing)
         }
@@ -113,7 +148,18 @@ class ContactsRepository @Inject constructor(
             if (!UserCode.isValid(code)) {
                 return@withContext ApiResult.HttpError(400, "invalid_code")
             }
-            val result = safeApiCall(moshi) { apiService.requestContact(ContactCodeRequest(code)) }
+            val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull()
+            val myName = settings?.fullName?.takeIf { it.isNotBlank() }
+            val myBio = settings?.bio?.trim()?.takeIf { it.isNotBlank() }
+            val result = safeApiCall(moshi) {
+                apiService.requestContact(
+                    ContactCodeRequest(
+                        code = code,
+                        senderName = myName,
+                        senderBio = myBio,
+                    ),
+                )
+            }
             if (result is ApiResult.Success) {
                 if (result.data.status == "already_contacts") {
                     refreshContactsAndRequests()
@@ -128,9 +174,13 @@ class ContactsRepository @Inject constructor(
 
     suspend fun acceptContactRequest(code: String): ApiResult<ContactActionResponse> =
         withContext(Dispatchers.IO) {
+            val reqBeforeAccept = requestDao.getByCode(code)
             val result = safeApiCall(moshi) { apiService.acceptContact(ContactCodeRequest(code)) }
             if (result is ApiResult.Success) {
                 requestDao.deleteByCode(code)
+                if (reqBeforeAccept?.senderName != null || reqBeforeAccept?.senderBio != null) {
+                    updateRemoteProfile(code, reqBeforeAccept.senderName, reqBeforeAccept.senderBio)
+                }
                 refreshContactsAndRequests()
                 fetchAndCachePeerKeys(code)
             }
@@ -205,8 +255,22 @@ class ContactsRepository @Inject constructor(
         }
     }
 
-    suspend fun handleIncomingContactRequest(from: String, ts: Long) {
-        requestDao.upsert(ContactRequestEntity(from, DIRECTION_INCOMING, ts))
+    suspend fun handleIncomingContactRequest(
+        from: String,
+        ts: Long,
+        senderName: String? = null,
+        senderBio: String? = null,
+    ) {
+        val existing = requestDao.getByCode(from)
+        requestDao.upsert(
+            ContactRequestEntity(
+                code = from,
+                direction = DIRECTION_INCOMING,
+                createdAt = ts,
+                senderName = senderName?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.senderName,
+                senderBio = senderBio?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.senderBio,
+            ),
+        )
     }
 
     suspend fun handleContactAccepted(code: String, online: Boolean, ts: Long) {

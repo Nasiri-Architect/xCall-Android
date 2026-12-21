@@ -193,22 +193,45 @@ class SocialRepository @Inject constructor(
 
     suspend fun sendGroupMediaFromUri(groupId: String, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+        val rawMime = resolver.getType(uri)
         val fileName = resolveDisplayName(uri) ?: "media_${System.currentTimeMillis()}"
-        val plainBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return@withContext Result.failure(IllegalStateException("cannot_read_file"))
-        if (plainBytes.isEmpty() || plainBytes.size > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
-            return@withContext Result.failure(IllegalArgumentException("blob_too_large"))
+        val mimeType = MediaStorageHelper.resolveMimeType(fileName, rawMime).let {
+            if (it == "*/*") "application/octet-stream" else it
         }
         val safeExt = fileName.substringAfterLast('.', "").take(8)
         val localFile = File(mediaDir, "grp_${System.currentTimeMillis()}${if (safeExt.isNotEmpty()) ".$safeExt" else ""}")
-        localFile.writeBytes(plainBytes)
+        val copied = try {
+            resolver.openInputStream(uri)?.use { input ->
+                var total = 0L
+                val buffer = ByteArray(64 * 1024)
+                localFile.outputStream().use { out ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read.toLong()
+                        if (total > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
+                            localFile.delete()
+                            return@withContext Result.failure(IllegalArgumentException("blob_too_large"))
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+                total
+            } ?: return@withContext Result.failure(IllegalStateException("cannot_read_file"))
+        } catch (t: Throwable) {
+            localFile.delete()
+            return@withContext Result.failure(t)
+        }
+        if (copied <= 0L) {
+            localFile.delete()
+            return@withContext Result.failure(IllegalArgumentException("empty_blob"))
+        }
 
         sendGroupBlobInternal(
             groupId = groupId,
             kind = MessageEntity.KIND_FILE,
             blobKind = BlobTransferClient.BlobKind.FILE,
-            plainBytes = plainBytes,
             mimeType = mimeType,
             fileName = fileName,
             durationMs = null,
@@ -221,15 +244,13 @@ class SocialRepository @Inject constructor(
             if (!oggFile.exists() || oggFile.length() == 0L) {
                 return@withContext Result.failure(IllegalArgumentException("empty_voice_file"))
             }
-            val plainBytes = oggFile.readBytes()
             val localFile = File(mediaDir, "grp_voice_${System.currentTimeMillis()}.ogg")
-            localFile.writeBytes(plainBytes)
+            oggFile.copyTo(localFile, overwrite = true)
 
             sendGroupBlobInternal(
                 groupId = groupId,
                 kind = MessageEntity.KIND_VOICE,
                 blobKind = BlobTransferClient.BlobKind.VOICE,
-                plainBytes = plainBytes,
                 mimeType = "audio/ogg; codecs=opus",
                 fileName = localFile.name,
                 durationMs = durationMs,
@@ -241,7 +262,6 @@ class SocialRepository @Inject constructor(
         groupId: String,
         kind: String,
         blobKind: BlobTransferClient.BlobKind,
-        plainBytes: ByteArray,
         mimeType: String,
         fileName: String,
         durationMs: Long?,
@@ -266,7 +286,7 @@ class SocialRepository @Inject constructor(
                 kind = kind,
                 mimeType = mimeType,
                 fileName = fileName,
-                sizeBytes = plainBytes.size.toLong(),
+                sizeBytes = localFile.length(),
                 durationMs = durationMs,
                 localFilePath = localFile.absolutePath,
                 timestamp = now,
@@ -288,9 +308,11 @@ class SocialRepository @Inject constructor(
         }
 
         setGroupUploadProgress(localId, 0.02f)
-        val encryptedBlob = when (val res = cryptoManager.encryptBlobBytes(plainBytes)) {
+        val tempEncryptedFile = File(context.cacheDir, "grp_upload_${msgId}.enc")
+        val encryptedBlob = when (val res = cryptoManager.encryptBlobFile(localFile, tempEncryptedFile)) {
             is CryptoResult.Success -> res.value
             is CryptoResult.Failure -> {
+                tempEncryptedFile.delete()
                 clearGroupUploadProgress(localId)
                 groupMessageDao.updateStatus(localId, MessageEntity.STATUS_FAILED)
                 return Result.failure(IllegalStateException(res.reason))
@@ -298,34 +320,38 @@ class SocialRepository @Inject constructor(
         }
 
         var successCount = 0
-        recipients.forEachIndexed { index, peer ->
-            val baseFraction = index.toFloat() / recipients.size.toFloat()
-            val spanFraction = 1f / recipients.size.toFloat()
-            val uploadRes = blobTransferClient.uploadEncryptedBlob(
-                recipientCode = peer,
-                kind = blobKind,
-                encryptedBytes = encryptedBlob.ciphertext,
-                onProgress = { written, total ->
-                    val frac = if (total > 0L) (written.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
-                    setGroupUploadProgress(localId, (baseFraction + frac * spanFraction).coerceIn(0.02f, 0.99f))
-                },
-            )
-            if (uploadRes is ApiResult.Success) {
-                val env = MessageEnvelope(
-                    kind = kind,
-                    blobKey = encryptedBlob.keyBase64,
-                    blobNonce = encryptedBlob.nonceBase64,
-                    mimeType = mimeType,
-                    fileName = fileName,
-                    sizeBytes = encryptedBlob.originalSizeBytes,
-                    durationMs = durationMs,
-                    action = MessageEnvelope.ACTION_GROUP_MSG,
-                    groupId = groupId,
-                    groupMsgId = msgId,
+        try {
+            recipients.forEachIndexed { index, peer ->
+                val baseFraction = index.toFloat() / recipients.size.toFloat()
+                val spanFraction = 1f / recipients.size.toFloat()
+                val uploadRes = blobTransferClient.uploadEncryptedBlobFile(
+                    recipientCode = peer,
+                    kind = blobKind,
+                    encryptedFile = tempEncryptedFile,
+                    onProgress = { written, total ->
+                        val frac = if (total > 0L) (written.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 1f
+                        setGroupUploadProgress(localId, (baseFraction + frac * spanFraction).coerceIn(0.02f, 0.99f))
+                    },
                 )
-                messagingRepository.sendControlEnvelope(peer, env, kind, uploadRes.data.blobId)
-                successCount++
+                if (uploadRes is ApiResult.Success) {
+                    val env = MessageEnvelope(
+                        kind = kind,
+                        blobKey = encryptedBlob.keyBase64,
+                        blobNonce = encryptedBlob.nonceBase64,
+                        mimeType = mimeType,
+                        fileName = fileName,
+                        sizeBytes = encryptedBlob.originalSizeBytes,
+                        durationMs = durationMs,
+                        action = MessageEnvelope.ACTION_GROUP_MSG,
+                        groupId = groupId,
+                        groupMsgId = msgId,
+                    )
+                    messagingRepository.sendControlEnvelope(peer, env, kind, uploadRes.data.blobId)
+                    successCount++
+                }
             }
+        } finally {
+            runCatching { tempEncryptedFile.delete() }
         }
         clearGroupUploadProgress(localId)
         groupMessageDao.updateStatus(
@@ -410,11 +436,10 @@ class SocialRepository @Inject constructor(
             is ApiResult.HttpError -> return@withContext Result.failure(IllegalStateException(dl.errorCode))
             is ApiResult.NetworkError -> return@withContext Result.failure(dl.throwable)
         }
-        when (val dec = cryptoManager.decryptBlobBytes(encFile.readBytes(), blobKey, blobNonce)) {
+        val safeName = (msg.fileName ?: "media_$localId").replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outFile = File(mediaDir, "${blobId}_$safeName")
+        when (val dec = cryptoManager.decryptBlobFile(encFile, outFile, blobKey, blobNonce)) {
             is CryptoResult.Success -> {
-                val safeName = (msg.fileName ?: "media_$localId").replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val outFile = File(mediaDir, "${blobId}_$safeName")
-                outFile.writeBytes(dec.value)
                 groupMessageDao.updateFilePaths(localId, outFile.absolutePath, encFile.absolutePath)
                 Result.success(outFile)
             }
@@ -467,16 +492,38 @@ class SocialRepository @Inject constructor(
                 ?: return@withContext Result.failure(IllegalStateException("not_registered"))
             val resolver = context.contentResolver
             val mimeType = resolver.getType(uri) ?: "image/jpeg"
-            val plainBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@withContext Result.failure(IllegalStateException("cannot_read_file"))
-            if (plainBytes.isEmpty() || plainBytes.size > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
-                return@withContext Result.failure(IllegalArgumentException("blob_too_large"))
-            }
-
             val now = System.currentTimeMillis()
             val expiresAt = now + STORY_TTL_MS
             val storyId = "sty-${UUID.randomUUID()}"
-            val localFile = File(storyMediaDir, "$storyId.jpg").apply { writeBytes(plainBytes) }
+            val localFile = File(storyMediaDir, "$storyId.jpg")
+            var copiedBytes = 0L
+            try {
+                val inputStream = resolver.openInputStream(uri)
+                    ?: return@withContext Result.failure(IllegalStateException("cannot_read_file"))
+                inputStream.use { input ->
+                    localFile.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            copiedBytes += read.toLong()
+                            if (copiedBytes > SodiumCryptoManager.MAX_BLOB_PLAINTEXT_BYTES) {
+                                error("blob_too_large")
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                MediaStorageHelper.secureDeleteFile(localFile.absolutePath)
+                return@withContext Result.failure(
+                    if (t.message == "blob_too_large") IllegalArgumentException("blob_too_large") else t,
+                )
+            }
+            if (copiedBytes <= 0L) {
+                MediaStorageHelper.secureDeleteFile(localFile.absolutePath)
+                return@withContext Result.failure(IllegalArgumentException("empty_blob"))
+            }
 
             val story = StoryEntity(
                 storyId = storyId,
@@ -492,38 +539,43 @@ class SocialRepository @Inject constructor(
             )
             storyDao.upsert(story)
 
-            val encrypted = when (val res = cryptoManager.encryptBlobBytes(plainBytes)) {
-                is CryptoResult.Success -> res.value
-                is CryptoResult.Failure -> return@withContext Result.failure(IllegalStateException(res.reason))
-            }
-            val contacts = contactsRepository.observeAcceptedContacts().first()
-            contacts.forEach { contact ->
-                val uploadRes = blobTransferClient.uploadEncryptedBlob(
-                    recipientCode = contact.code,
-                    kind = BlobTransferClient.BlobKind.FILE,
-                    encryptedBytes = encrypted.ciphertext,
-                )
-                if (uploadRes is ApiResult.Success) {
-                    val env = MessageEnvelope(
-                        kind = MessageEntity.KIND_FILE,
-                        text = story.text,
-                        blobKey = encrypted.keyBase64,
-                        blobNonce = encrypted.nonceBase64,
-                        mimeType = mimeType,
-                        fileName = "story_$storyId.jpg",
-                        sizeBytes = encrypted.originalSizeBytes,
-                        action = MessageEnvelope.ACTION_STORY_POST,
-                        storyId = storyId,
-                        storyBgColor = story.bgColorHex,
-                        storyExpiresAt = expiresAt,
-                    )
-                    messagingRepository.sendControlEnvelope(
-                        contact.code,
-                        env,
-                        MessageEntity.KIND_FILE,
-                        uploadRes.data.blobId,
-                    )
+            val tempEncFile = File(context.cacheDir, "story_${storyId}.enc")
+            try {
+                val encrypted = when (val res = cryptoManager.encryptBlobFile(localFile, tempEncFile)) {
+                    is CryptoResult.Success -> res.value
+                    is CryptoResult.Failure -> return@withContext Result.failure(IllegalStateException(res.reason))
                 }
+                val contacts = contactsRepository.observeAcceptedContacts().first()
+                contacts.forEach { contact ->
+                    val uploadRes = blobTransferClient.uploadEncryptedBlobFile(
+                        recipientCode = contact.code,
+                        kind = BlobTransferClient.BlobKind.FILE,
+                        encryptedFile = encrypted.encryptedFile,
+                    )
+                    if (uploadRes is ApiResult.Success) {
+                        val env = MessageEnvelope(
+                            kind = MessageEntity.KIND_FILE,
+                            text = story.text,
+                            blobKey = encrypted.keyBase64,
+                            blobNonce = encrypted.nonceBase64,
+                            mimeType = mimeType,
+                            fileName = "story_$storyId.jpg",
+                            sizeBytes = encrypted.originalSizeBytes,
+                            action = MessageEnvelope.ACTION_STORY_POST,
+                            storyId = storyId,
+                            storyBgColor = story.bgColorHex,
+                            storyExpiresAt = expiresAt,
+                        )
+                        messagingRepository.sendControlEnvelope(
+                            contact.code,
+                            env,
+                            MessageEntity.KIND_FILE,
+                            uploadRes.data.blobId,
+                        )
+                    }
+                }
+            } finally {
+                MediaStorageHelper.secureDeleteFile(tempEncFile.absolutePath)
             }
             Result.success(story)
         }
@@ -661,9 +713,14 @@ class SocialRepository @Inject constructor(
                     val dl = blobTransferClient.downloadEncryptedBlobToDisk(blobId)
                     if (dl is ApiResult.Success) {
                         val encFile = dl.data.localEncryptedFile
-                        val dec = cryptoManager.decryptBlobBytes(encFile.readBytes(), envelope.blobKey, envelope.blobNonce)
+                        val outFile = File(storyMediaDir, "$storyId.jpg")
+                        val dec = cryptoManager.decryptBlobFile(
+                            encryptedFile = encFile,
+                            destPlainFile = outFile,
+                            keyBase64 = envelope.blobKey,
+                            nonceBase64 = envelope.blobNonce,
+                        )
                         if (dec is CryptoResult.Success) {
-                            val outFile = File(storyMediaDir, "$storyId.jpg").apply { writeBytes(dec.value) }
                             storyDao.updateFilePaths(storyId, outFile.absolutePath, encFile.absolutePath)
                         }
                     }

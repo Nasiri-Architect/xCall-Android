@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -76,8 +77,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,10 +90,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -100,11 +105,14 @@ import com.example.core.audio.VoicePlaybackState
 import com.example.core.data.db.GroupMessageEntity
 import com.example.core.data.db.MessageEntity
 import com.example.core.util.FormatUtils
+import com.example.core.util.MediaStorageHelper
 import com.example.ui.components.DonutUploadMiniProgress
 import com.example.ui.components.DonutUploadProgressOverlay
 import com.example.ui.components.FullScreenImageViewerDialog
+import com.example.ui.components.HoldToRecordMicButton
 import com.example.ui.components.ManagedMediaItem
 import com.example.ui.components.MediaManagerSheet
+import com.example.ui.components.VoiceRecordingStatusBar
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
@@ -137,6 +145,9 @@ fun GroupChatScreen(
     var showAddMembers by remember { mutableStateOf(false) }
     var showDeleteGroupConfirm by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
+    var isVoiceDragging by remember { mutableStateOf(false) }
+    var voiceCancelArmed by remember { mutableStateOf(false) }
+    var voiceLockProgress by remember { mutableFloatStateOf(0f) }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -280,76 +291,85 @@ fun GroupChatScreen(
                         }
                     }
 
-                    AnimatedVisibility(visible = recorderState.isRecording) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconButton(onClick = viewModel::cancelRecording) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = strings.cancel, tint = CallDanger)
-                                }
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = CallDanger)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = strings.recordingLabel(FormatUtils.formatDurationMs(recorderState.durationMs, language)),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = viewModel::stopRecordingForPreview,
-                                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                                ) {
-                                    Icon(Icons.Rounded.Stop, contentDescription = strings.stopAndPreview, tint = MaterialTheme.colorScheme.onPrimary)
-                                }
-                            }
-                        }
+                    AnimatedVisibility(visible = recorderState.isRecording && recorderState.isLocked && !isVoiceDragging) {
+                        VoiceRecordingStatusBar(
+                            elapsedMs = recorderState.durationMs,
+                            isLocked = true,
+                            cancelArmed = false,
+                            lockProgress = 1f,
+                            language = language,
+                            onCancelLocked = viewModel::cancelRecording,
+                            onSendLocked = viewModel::stopAndSendRecording,
+                        )
                     }
 
-                    if (!recorderState.isRecording && state.voiceDraft == null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
+                    if ((!recorderState.isRecording || !recorderState.isLocked || isVoiceDragging) && state.voiceDraft == null) {
+                        val originalDirection = LocalLayoutDirection.current
+                        val showInlineRecording = isVoiceDragging || (recorderState.isRecording && !recorderState.isLocked)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Rounded.Image, contentDescription = strings.sendPhoto, tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = { fileLauncher.launch(arrayOf("*/*")) }) {
-                                Icon(Icons.Rounded.AttachFile, contentDescription = strings.sendFile, tint = MaterialTheme.colorScheme.primary)
-                            }
-                            OutlinedTextField(
-                                value = state.inputText,
-                                onValueChange = viewModel::onInputChanged,
-                                placeholder = { Text(strings.messagePlaceholder) },
-                                shape = RoundedCornerShape(24.dp),
-                                maxLines = 4,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (state.inputText.isNotBlank()) {
-                                IconButton(
-                                    onClick = viewModel::sendText,
-                                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                                ) {
-                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = strings.send, tint = MaterialTheme.colorScheme.onPrimary)
+                                if (showInlineRecording) {
+                                    VoiceRecordingStatusBar(
+                                        elapsedMs = recorderState.durationMs,
+                                        isLocked = false,
+                                        cancelArmed = voiceCancelArmed,
+                                        lockProgress = voiceLockProgress,
+                                        language = language,
+                                        onCancelLocked = viewModel::cancelRecording,
+                                        onSendLocked = viewModel::stopAndSendRecording,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                    ) {
+                                        Icon(Icons.Rounded.Image, contentDescription = strings.sendPhoto, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(onClick = { fileLauncher.launch(arrayOf("*/*")) }) {
+                                        Icon(Icons.Rounded.AttachFile, contentDescription = strings.sendFile, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides originalDirection) {
+                                        OutlinedTextField(
+                                            value = state.inputText,
+                                            onValueChange = viewModel::onInputChanged,
+                                            placeholder = { Text(strings.messagePlaceholder) },
+                                            shape = RoundedCornerShape(24.dp),
+                                            maxLines = 4,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                                        if (granted) viewModel.startVoiceRecording() else showMicRationale = true
-                                    },
-                                    modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                                ) {
-                                    Icon(Icons.Rounded.Mic, contentDescription = strings.recordVoice, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                if (state.inputText.isNotBlank() && !showInlineRecording) {
+                                    IconButton(
+                                        onClick = viewModel::sendText,
+                                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = strings.send, tint = MaterialTheme.colorScheme.onPrimary)
+                                    }
+                                } else {
+                                    val hasMicPerm = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    HoldToRecordMicButton(
+                                        hasMicPermission = hasMicPerm,
+                                        onPermissionMissing = { showMicRationale = true },
+                                        onStartRecording = { viewModel.startVoiceRecording(locked = false) },
+                                        onStopAndSend = viewModel::stopAndSendRecording,
+                                        onCancelRecording = viewModel::cancelRecording,
+                                        onLockRecording = viewModel::lockVoiceRecording,
+                                        onDragStateChanged = { dragging, cancelArmed, lockProgress ->
+                                            isVoiceDragging = dragging
+                                            voiceCancelArmed = cancelArmed
+                                            voiceLockProgress = lockProgress
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -379,9 +399,12 @@ fun GroupChatScreen(
                     playbackState = playbackState,
                     onPlayOrDownloadVoice = { viewModel.playOrDownloadVoice(msg) },
                     onDownloadFile = {
+                        val isImg = MediaStorageHelper.isImageMedia(msg.mimeType, msg.fileName)
+                        val isAud = MediaStorageHelper.isAudioMedia(msg.mimeType, msg.fileName)
                         viewModel.downloadMedia(
                             localId = msg.localId,
-                            autoOpenContext = if (msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") != true) context else null,
+                            autoPlay = isAud,
+                            autoOpenContext = if (msg.kind == MessageEntity.KIND_FILE && !isImg && !isAud) context else null,
                             autoOpenDisplayName = msg.fileName,
                             autoOpenMimeType = msg.mimeType,
                             failedMessage = strings.fileOpenFailedMsg,
@@ -406,7 +429,8 @@ fun GroupChatScreen(
 
     selectedMsg?.let { msg ->
         val localFile = msg.localFilePath?.let { File(it) }?.takeIf { it.exists() }
-        val isImage = msg.kind == MessageEntity.KIND_FILE && msg.mimeType?.startsWith("image/") == true
+        val isImage = msg.kind == MessageEntity.KIND_FILE && MediaStorageHelper.isImageMedia(msg.mimeType, msg.fileName)
+        val isAudio = msg.kind == MessageEntity.KIND_FILE && MediaStorageHelper.isAudioMedia(msg.mimeType, msg.fileName)
         ModalBottomSheet(onDismissRequest = { selectedMsg = null }) {
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
                 if (localFile == null && msg.kind == MessageEntity.KIND_FILE && !msg.blobId.isNullOrBlank()) {
@@ -415,23 +439,28 @@ fun GroupChatScreen(
                         leadingContent = { Icon(Icons.Rounded.Download, contentDescription = null) },
                         modifier = Modifier.clickable {
                             selectedMsg = null
-                            viewModel.openMessageFile(
-                                context = context,
-                                message = msg,
-                                failedMessage = strings.fileOpenFailedMsg,
-                                missingMessage = strings.fileMissingMsg,
-                            )
+                            if (isAudio) {
+                                viewModel.playOrDownloadVoice(msg)
+                            } else {
+                                viewModel.openMessageFile(
+                                    context = context,
+                                    message = msg,
+                                    failedMessage = strings.fileOpenFailedMsg,
+                                    missingMessage = strings.fileMissingMsg,
+                                )
+                            }
                         },
                     )
                 }
                 if (localFile != null && msg.kind != MessageEntity.KIND_TEXT) {
+                    val isPlayable = msg.kind == MessageEntity.KIND_VOICE || isAudio
                     ListItem(
-                        headlineContent = { Text(if (msg.kind == MessageEntity.KIND_VOICE) strings.play else strings.openOrView) },
-                        leadingContent = { Icon(if (msg.kind == MessageEntity.KIND_VOICE) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew, contentDescription = null) },
+                        headlineContent = { Text(if (isPlayable) strings.play else strings.openOrView) },
+                        leadingContent = { Icon(if (isPlayable) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew, contentDescription = null) },
                         modifier = Modifier.clickable {
                             selectedMsg = null
                             when {
-                                msg.kind == MessageEntity.KIND_VOICE -> viewModel.playOrDownloadVoice(msg)
+                                isPlayable -> viewModel.playOrDownloadVoice(msg)
                                 isImage -> viewingImageMsg = msg
                                 else -> viewModel.openMessageFile(
                                     context = context,
@@ -709,10 +738,12 @@ private fun GroupMessageBubble(
                 .combinedClickable(
                     onClick = {
                         if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
-                            val isImage = message.mimeType?.startsWith("image/") == true
+                            val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
+                            val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
                             val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
                             when {
                                 isImage && hasFile -> onViewImage()
+                                isAudio -> onPlayOrDownloadVoice()
                                 hasFile -> onOpenFile()
                                 !isDownloading -> onDownloadFile()
                             }
@@ -776,44 +807,139 @@ private fun GroupMessageBubble(
                         }
                     }
                     MessageEntity.KIND_FILE -> {
-                        val isImage = message.mimeType?.startsWith("image/") == true
+                        val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
+                        val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
                         val localFile = message.localFilePath?.let { File(it) }?.takeIf { it.exists() }
-                        if (isImage && localFile != null) {
-                            Box(modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp))) {
-                                AsyncImage(model = localFile, contentDescription = message.fileName ?: strings.photoLabel, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                if (uploadFraction != null) {
-                                    DonutUploadProgressOverlay(progress = uploadFraction, modifier = Modifier.fillMaxSize())
+                        when {
+                            isImage && localFile != null -> {
+                                Box(modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp))) {
+                                    AsyncImage(model = localFile, contentDescription = message.fileName ?: strings.photoLabel, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    if (uploadFraction != null) {
+                                        DonutUploadProgressOverlay(progress = uploadFraction, modifier = Modifier.fillMaxSize())
+                                    }
                                 }
                             }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                if (uploadFraction != null) {
-                                    DonutUploadMiniProgress(progress = uploadFraction)
-                                } else {
-                                    Icon(if (isImage) Icons.Rounded.Image else Icons.Rounded.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(message.fileName ?: strings.attachmentLabel, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(FormatUtils.formatFileSize(message.sizeBytes), style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.7f))
-                                }
-                                if (localFile == null && uploadFraction == null) {
-                                    if (isDownloading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                    else Icon(Icons.Rounded.Download, contentDescription = strings.download)
-                                }
-                                if (uploadFraction == null) {
-                                    IconButton(
-                                        onClick = onOpenMenu,
-                                        modifier = Modifier.testTag("group_file_menu_button_${message.localId}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = strings.fileActionsDesc,
-                                            tint = contentColor.copy(alpha = 0.75f),
+                            isAudio -> {
+                                val playKey = "gmsg_${message.localId}"
+                                val isActive = playbackState.activeKey == playKey
+                                val isPlaying = isActive && playbackState.isPlaying
+                                val pos = if (isActive) playbackState.positionMs else 0L
+                                val dur = if (isActive && playbackState.durationMs > 0L) playbackState.durationMs else message.durationMs ?: 0L
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (uploadFraction != null) {
+                                        DonutUploadMiniProgress(progress = uploadFraction, ringSize = 44.dp)
+                                    } else {
+                                        IconButton(
+                                            onClick = onPlayOrDownloadVoice,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                                .testTag("group_audio_play_button_${message.localId}"),
+                                        ) {
+                                            when {
+                                                isDownloading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                                localFile == null -> Icon(Icons.Rounded.Download, contentDescription = strings.download, tint = MaterialTheme.colorScheme.onPrimary)
+                                                isPlaying -> Icon(Icons.Rounded.Pause, contentDescription = strings.pause, tint = MaterialTheme.colorScheme.onPrimary)
+                                                else -> Icon(Icons.Rounded.PlayArrow, contentDescription = strings.play, tint = MaterialTheme.colorScheme.onPrimary)
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            Text(
+                                                text = message.fileName ?: strings.musicFileLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        Text(
+                                            text = FormatUtils.formatFileSize(message.sizeBytes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = contentColor.copy(alpha = 0.7f),
                                         )
+                                    }
+                                    if (uploadFraction == null) {
+                                        IconButton(
+                                            onClick = onOpenMenu,
+                                            modifier = Modifier.testTag("group_file_menu_button_${message.localId}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = strings.fileActionsDesc,
+                                                tint = contentColor.copy(alpha = 0.75f),
+                                            )
+                                        }
+                                    }
+                                }
+                                Slider(
+                                    value = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f,
+                                    onValueChange = { f -> if (dur > 0L) onSeekVoice((f * dur).toLong()) },
+                                    enabled = localFile != null && dur > 0L && uploadFraction == null,
+                                    modifier = Modifier.height(24.dp),
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        text = if (isActive && dur > 0L) {
+                                            "${FormatUtils.formatDurationMs(pos, language)} / ${FormatUtils.formatDurationMs(dur, language)}"
+                                        } else {
+                                            FormatUtils.formatDurationMs(dur, language)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = contentColor.copy(alpha = 0.8f),
+                                    )
+                                    Text(
+                                        text = when (playbackState.speed) { 1.5f -> "1.5x"; 2.0f -> "2x"; else -> "1x" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(onClick = onCycleSpeed)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            else -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    if (uploadFraction != null) {
+                                        DonutUploadMiniProgress(progress = uploadFraction)
+                                    } else {
+                                        Icon(if (isImage) Icons.Rounded.Image else Icons.Rounded.InsertDriveFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(message.fileName ?: strings.attachmentLabel, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(FormatUtils.formatFileSize(message.sizeBytes), style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.7f))
+                                    }
+                                    if (localFile == null && uploadFraction == null) {
+                                        if (isDownloading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                        else Icon(Icons.Rounded.Download, contentDescription = strings.download)
+                                    }
+                                    if (uploadFraction == null) {
+                                        IconButton(
+                                            onClick = onOpenMenu,
+                                            modifier = Modifier.testTag("group_file_menu_button_${message.localId}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = strings.fileActionsDesc,
+                                                tint = contentColor.copy(alpha = 0.75f),
+                                            )
+                                        }
                                     }
                                 }
                             }

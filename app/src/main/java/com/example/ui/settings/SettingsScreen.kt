@@ -2,10 +2,9 @@
 package com.example.ui.settings
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -42,9 +40,11 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -90,10 +90,12 @@ import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.prefs.VideoQualityPreset
 import com.example.core.service.RelayConnectionService
 import com.example.core.util.BatteryOptimizationHelper
+import com.example.core.util.MediaStorageHelper
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.CallDanger
 import com.example.ui.theme.StatusOnline
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,11 +110,14 @@ fun SettingsScreen(
     val certPin by viewModel.optionalCertPin.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val healthState by viewModel.healthState.collectAsStateWithLifecycle()
-    val exportedBackup by viewModel.exportedBackupJson.collectAsStateWithLifecycle()
+    val exportedBackup by viewModel.exportedBackupBytes.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var pinDraft by remember(certPin) { mutableStateOf(certPin.orEmpty()) }
+    var firstNameDraft by remember(settings.firstName) { mutableStateOf(settings.firstName) }
+    var lastNameDraft by remember(settings.lastName) { mutableStateOf(settings.lastName) }
+    var bioDraft by remember(settings.bio) { mutableStateOf(settings.bio) }
     var showAdvancedPin by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
@@ -135,12 +140,15 @@ fun SettingsScreen(
     }
 
     val saveBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
         val content = exportedBackup
         if (uri != null && content != null) {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(content) }
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content)
+                    out.flush()
+                }
             }
         }
     }
@@ -154,7 +162,11 @@ fun SettingsScreen(
                 SettingsNotice.PinSaved -> strings.pinSavedMsg
                 SettingsNotice.PinInvalid -> strings.pinInvalidMsg
                 SettingsNotice.BackupCreated -> strings.backupCreatedMsg
-                is SettingsNotice.BackupRestored -> strings.backupRestoredMsg(n.code)
+                SettingsNotice.ProfileSaved -> strings.profileSavedMsg
+                is SettingsNotice.BackupRestored -> {
+                    RelayConnectionService.reconnect(context)
+                    strings.backupRestoredMsg(n.code)
+                }
                 is SettingsNotice.ErrorCode -> strings.formatError(n.code)
             }
             snackbarHostState.showSnackbar(msg)
@@ -179,6 +191,65 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+            }
+
+            // My Profile (First name, Last name, Bio)
+            item {
+                SettingsSectionCard(icon = Icons.Rounded.Person, title = strings.profileSection) {
+                    Text(
+                        text = strings.profileDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = firstNameDraft,
+                            onValueChange = { firstNameDraft = it.take(60) },
+                            label = { Text(strings.firstNameLabel) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("profile_first_name_input"),
+                        )
+                        OutlinedTextField(
+                            value = lastNameDraft,
+                            onValueChange = { lastNameDraft = it.take(60) },
+                            label = { Text(strings.lastNameLabel) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("profile_last_name_input"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = bioDraft,
+                        onValueChange = { bioDraft = it.take(180) },
+                        label = { Text(strings.bioLabel) },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_bio_input"),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            viewModel.saveProfile(firstNameDraft, lastNameDraft, bioDraft)
+                        },
+                        modifier = Modifier.testTag("save_profile_button"),
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.saveProfile)
+                    }
+                }
             }
 
             // Language
@@ -550,26 +621,45 @@ fun SettingsScreen(
         )
     }
 
-    exportedBackup?.let { json ->
+    exportedBackup?.let { backupBytes ->
+        val backupFileName = remember(viewModel.myCode) {
+            val suffix = viewModel.myCode.takeIf { it.isNotBlank() }?.lowercase() ?: "account"
+            "xmessenger_backup_$suffix.xmbak"
+        }
         AlertDialog(
             onDismissRequest = viewModel::clearExportedBackup,
             title = { Text(strings.backupReadyTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(strings.backupReadyBody)
+                    Text(
+                        text = strings.backupEncryptedBadge,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { saveBackupLauncher.launch("xmessenger_backup.json") }) {
+                        Button(onClick = { saveBackupLauncher.launch(backupFileName) }) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(strings.saveFile)
                         }
                         OutlinedButton(
                             onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("xMessenger Backup", json))
+                                runCatching {
+                                    val temp = File(context.cacheDir, backupFileName)
+                                    temp.writeBytes(backupBytes)
+                                    MediaStorageHelper.shareFileExternally(
+                                        context = context,
+                                        file = temp,
+                                        displayName = backupFileName,
+                                        mimeType = "application/octet-stream",
+                                    )
+                                }
                             },
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.copy)
+                            Text(strings.shareBackupFile)
                         }
                     }
                 }
@@ -581,13 +671,22 @@ fun SettingsScreen(
     }
 
     if (showRestoreDialog) {
-        var jsonText by remember { mutableStateOf("") }
+        var selectedBytes by remember { mutableStateOf<ByteArray?>(null) }
+        var selectedFileName by remember { mutableStateOf<String?>(null) }
+        var legacyJsonText by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()?.let { jsonText = it }
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        selectedBytes = bytes
+                        selectedFileName = name ?: "backup.xmbak"
+                    }
+                }
             }
         }
         AlertDialog(
@@ -596,17 +695,26 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        onClick = { picker.launch(arrayOf("*/*")) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(strings.chooseBackupFile) }
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = jsonText,
-                            onValueChange = { jsonText = it },
-                            label = { Text(strings.backupContentLabel) },
-                            maxLines = 3,
-                            modifier = Modifier.fillMaxWidth(),
+                    selectedFileName?.let { name ->
+                        Text(
+                            text = strings.backupFileSelected(name),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                    if (selectedBytes == null) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = legacyJsonText,
+                                onValueChange = { legacyJsonText = it },
+                                label = { Text(strings.backupContentLabel) },
+                                maxLines = 2,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = password,
@@ -621,11 +729,15 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.restoreBackup(jsonText, password)
-                        RelayConnectionService.reconnect(context)
+                        val bytes = selectedBytes
+                        if (bytes != null) {
+                            viewModel.restoreBackupBytes(bytes, password)
+                        } else {
+                            viewModel.restoreBackup(legacyJsonText, password)
+                        }
                         showRestoreDialog = false
                     },
-                    enabled = jsonText.isNotBlank() && password.isNotBlank(),
+                    enabled = (selectedBytes != null || legacyJsonText.isNotBlank()) && password.isNotBlank(),
                 ) { Text(strings.restoreAction) }
             },
             dismissButton = {

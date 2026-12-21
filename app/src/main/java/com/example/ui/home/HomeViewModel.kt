@@ -262,7 +262,10 @@ class HomeViewModel @Inject constructor(
     fun acceptRequest(code: String) {
         viewModelScope.launch {
             when (val res = contactsRepository.acceptContactRequest(code)) {
-                is ApiResult.Success -> _statusBanner.value = "$code added to contacts."
+                is ApiResult.Success -> {
+                    messagingRepository.shareMyProfileWithPeer(code)
+                    _statusBanner.value = "$code added to contacts."
+                }
                 is ApiResult.HttpError -> _statusBanner.value = FormatUtils.formatErrorFa(res.errorCode)
                 is ApiResult.NetworkError -> _statusBanner.value = "Network error while accepting."
             }

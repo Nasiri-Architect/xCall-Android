@@ -10,6 +10,15 @@ import com.goterl.lazysodium.interfaces.PwHash
 import com.goterl.lazysodium.interfaces.Sign
 import com.squareup.moshi.Moshi
 import com.sun.jna.NativeLong
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -252,6 +261,321 @@ class SodiumCryptoManager @Inject constructor(
         }
     }
 
+    /**
+     * Encrypts a file from disk to [destEncryptedFile] without loading the whole file
+     * into memory for large attachments.
+     * - Files <= 16 MB use the legacy single-shot format (100% compatible with older clients/PWA).
+     * - Files > 16 MB up to 250 MB use streaming 4 MB XChaCha20-Poly1305 chunks (XMB1 header).
+     */
+    fun encryptBlobFile(
+        sourceFile: File,
+        destEncryptedFile: File,
+    ): CryptoResult<EncryptedBlobFileResult> {
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+            return CryptoResult.Failure("empty_blob")
+        }
+        val originalSize = sourceFile.length()
+        if (originalSize > MAX_BLOB_PLAINTEXT_BYTES) {
+            return CryptoResult.Failure("blob_too_large")
+        }
+
+        var key: ByteArray? = null
+        return try {
+            key = randomBytes(AEAD.XCHACHA20POLY1305_IETF_KEYBYTES)
+            val baseNonce = randomBytes(AEAD.XCHACHA20POLY1305_IETF_NPUBBYTES)
+            destEncryptedFile.parentFile?.mkdirs()
+
+            if (originalSize <= SINGLE_SHOT_BLOB_THRESHOLD) {
+                val plainBytes = sourceFile.readBytes()
+                val cipherBytes = aeadEncrypt(
+                    plaintext = plainBytes,
+                    key = key,
+                    nonce = baseNonce,
+                    associatedData = BLOB_AD_HEADER,
+                )
+                destEncryptedFile.writeBytes(cipherBytes)
+            } else {
+                BufferedInputStream(FileInputStream(sourceFile), IO_BUFFER_SIZE).use { input ->
+                    DataOutputStream(BufferedOutputStream(FileOutputStream(destEncryptedFile), IO_BUFFER_SIZE)).use { out ->
+                        out.write(STREAM_BLOB_MAGIC)
+                        out.writeInt(STREAM_CHUNK_SIZE)
+
+                        val buffer = ByteArray(STREAM_CHUNK_SIZE)
+                        var chunkIndex = 0
+                        var remaining = originalSize
+
+                        while (remaining > 0L) {
+                            val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                            var offset = 0
+                            while (offset < toRead) {
+                                val read = input.read(buffer, offset, toRead - offset)
+                                if (read <= 0) break
+                                offset += read
+                            }
+                            if (offset <= 0) break
+                            remaining -= offset.toLong()
+                            val isLast = remaining <= 0L
+                            val chunkPlain = if (offset == buffer.size) buffer else buffer.copyOf(offset)
+                            val chunkNonce = deriveChunkNonce(baseNonce, chunkIndex)
+                            val chunkAd = buildChunkAssociatedData(chunkIndex, isLast)
+                            val chunkCipher = aeadEncrypt(chunkPlain, key, chunkNonce, chunkAd)
+                            out.writeInt(chunkCipher.size)
+                            out.write(chunkCipher)
+                            chunkIndex++
+                        }
+                        out.flush()
+                    }
+                }
+            }
+
+            CryptoResult.Success(
+                EncryptedBlobFileResult(
+                    encryptedFile = destEncryptedFile,
+                    keyBase64 = encodeBase64(key),
+                    nonceBase64 = encodeBase64(baseNonce),
+                    originalSizeBytes = originalSize,
+                    encryptedSizeBytes = destEncryptedFile.length(),
+                ),
+            )
+        } catch (t: Throwable) {
+            runCatching { destEncryptedFile.delete() }
+            CryptoResult.Failure(t.message ?: "blob_encryption_failed", t)
+        } finally {
+            key?.fill(0)
+        }
+    }
+
+    /**
+     * Decrypts [encryptedFile] straight to [destPlainFile], supporting both
+     * streaming chunked XMB1 payloads and legacy single-shot blobs.
+     */
+    fun decryptBlobFile(
+        encryptedFile: File,
+        destPlainFile: File,
+        keyBase64: String,
+        nonceBase64: String,
+    ): CryptoResult<Long> {
+        if (!encryptedFile.exists() || encryptedFile.length() <= 0L) {
+            return CryptoResult.Failure("empty_blob")
+        }
+        var key: ByteArray? = null
+        return try {
+            key = decodeBase64(keyBase64)
+            val baseNonce = decodeBase64(nonceBase64)
+            destPlainFile.parentFile?.mkdirs()
+
+            val headerMagic = ByteArray(STREAM_BLOB_MAGIC.size)
+            val readMagic = FileInputStream(encryptedFile).use { it.read(headerMagic) }
+            val isStreamed = readMagic == STREAM_BLOB_MAGIC.size && headerMagic.contentEquals(STREAM_BLOB_MAGIC)
+
+            var totalPlainBytes = 0L
+            if (!isStreamed) {
+                val plainBytes = aeadDecrypt(
+                    ciphertext = encryptedFile.readBytes(),
+                    key = key,
+                    nonce = baseNonce,
+                    associatedData = BLOB_AD_HEADER,
+                )
+                destPlainFile.writeBytes(plainBytes)
+                totalPlainBytes = plainBytes.size.toLong()
+            } else {
+                val tempOut = File(destPlainFile.parentFile, "${destPlainFile.name}.decpart")
+                try {
+                    DataInputStream(BufferedInputStream(FileInputStream(encryptedFile), IO_BUFFER_SIZE)).use { input ->
+                        val magicCheck = ByteArray(STREAM_BLOB_MAGIC.size)
+                        input.readFully(magicCheck)
+                        val chunkSize = input.readInt()
+                        require(chunkSize in 1024..(16 * 1024 * 1024)) { "invalid_chunk_size" }
+
+                        BufferedOutputStream(FileOutputStream(tempOut), IO_BUFFER_SIZE).use { out ->
+                            val maxCipherChunk = chunkSize + AEAD.XCHACHA20POLY1305_IETF_ABYTES
+                            var remainingEncBytes = encryptedFile.length() - STREAM_BLOB_MAGIC.size - 4L
+                            var chunkIndex = 0
+                            while (remainingEncBytes > 0L) {
+                                require(remainingEncBytes >= 4L) { "truncated_chunk_header" }
+                                val ctLen = input.readInt()
+                                remainingEncBytes -= 4L
+                                require(ctLen in AEAD.XCHACHA20POLY1305_IETF_ABYTES..maxCipherChunk) {
+                                    "invalid_chunk_length"
+                                }
+                                require(remainingEncBytes >= ctLen.toLong()) { "truncated_chunk_body" }
+                                val ctBytes = ByteArray(ctLen)
+                                input.readFully(ctBytes)
+                                remainingEncBytes -= ctLen.toLong()
+                                val isLast = remainingEncBytes <= 0L
+                                val chunkNonce = deriveChunkNonce(baseNonce, chunkIndex)
+                                val chunkAd = buildChunkAssociatedData(chunkIndex, isLast)
+                                val plainChunk = aeadDecrypt(ctBytes, key, chunkNonce, chunkAd)
+                                out.write(plainChunk)
+                                totalPlainBytes += plainChunk.size.toLong()
+                                chunkIndex++
+                            }
+                            out.flush()
+                        }
+                    }
+                    if (destPlainFile.exists()) destPlainFile.delete()
+                    if (!tempOut.renameTo(destPlainFile)) {
+                        tempOut.copyTo(destPlainFile, overwrite = true)
+                        tempOut.delete()
+                    }
+                } catch (t: Throwable) {
+                    runCatching { tempOut.delete() }
+                    throw t
+                }
+            }
+            CryptoResult.Success(totalPlainBytes)
+        } catch (t: Throwable) {
+            runCatching { destPlainFile.delete() }
+            CryptoResult.Failure(t.message ?: "blob_decryption_failed", t)
+        } finally {
+            key?.fill(0)
+        }
+    }
+
+    /**
+     * Exports an opaque, fully encrypted binary backup (.xmbak) with zero readable JSON metadata.
+     * Binary layout:
+     *   [0..3]   magic "XMBK"
+     *   [4]      version = 2
+     *   [5]      kdf = 1 (argon2id13)
+     *   [6..9]   opsLimit (BE int)
+     *   [10..17] memLimit (BE long)
+     *   [18..33] salt (16 bytes)
+     *   [34..57] nonce (24 bytes)
+     *   [58..]   XChaCha20-Poly1305 ciphertext (AD = header[0..57] || "hamava:backup:v2")
+     */
+    fun exportEncryptedBackupBinary(data: IdentityBackupData, password: String): CryptoResult<ByteArray> {
+        if (password.length < MIN_BACKUP_PASSWORD_LENGTH) {
+            return CryptoResult.Failure("password_too_short")
+        }
+        var passwordBytes: ByteArray? = null
+        var derivedKey: ByteArray? = null
+        var plaintext: ByteArray? = null
+        return try {
+            passwordBytes = password.toByteArray(StandardCharsets.UTF_8)
+            val salt = randomBytes(PwHash.SALTBYTES)
+            val nonce = randomBytes(AEAD.XCHACHA20POLY1305_IETF_NPUBBYTES)
+            derivedKey = ByteArray(AEAD.XCHACHA20POLY1305_IETF_KEYBYTES)
+            val opsLimit = PwHash.OPSLIMIT_INTERACTIVE
+            val memLimit = PwHash.MEMLIMIT_INTERACTIVE
+
+            val ok = sodium.cryptoPwHash(
+                derivedKey,
+                derivedKey.size,
+                passwordBytes,
+                passwordBytes.size,
+                salt,
+                opsLimit,
+                memLimit,
+                PwHash.Alg.PWHASH_ALG_ARGON2ID13,
+            )
+            if (!ok) return CryptoResult.Failure("kdf_failed")
+
+            val header = ByteBuffer.allocate(BACKUP_V2_HEADER_SIZE)
+                .order(ByteOrder.BIG_ENDIAN)
+                .apply {
+                    put(BACKUP_V2_MAGIC)
+                    put(BACKUP_V2_VERSION)
+                    put(BACKUP_V2_KDF_ARGON2ID13)
+                    putInt(opsLimit.toInt())
+                    putLong(memLimit.toLong())
+                    put(salt)
+                    put(nonce)
+                }
+                .array()
+
+            val ad = ByteArray(header.size + BACKUP_V2_AD_SUFFIX.size).apply {
+                System.arraycopy(header, 0, this, 0, header.size)
+                System.arraycopy(BACKUP_V2_AD_SUFFIX, 0, this, header.size, BACKUP_V2_AD_SUFFIX.size)
+            }
+
+            plaintext = backupDataAdapter.toJson(data).toByteArray(StandardCharsets.UTF_8)
+            val ciphertext = aeadEncrypt(
+                plaintext = plaintext,
+                key = derivedKey,
+                nonce = nonce,
+                associatedData = ad,
+            )
+            val out = ByteArray(header.size + ciphertext.size)
+            System.arraycopy(header, 0, out, 0, header.size)
+            System.arraycopy(ciphertext, 0, out, header.size, ciphertext.size)
+            CryptoResult.Success(out)
+        } catch (t: Throwable) {
+            CryptoResult.Failure(t.message ?: "backup_export_failed", t)
+        } finally {
+            passwordBytes?.fill(0)
+            derivedKey?.fill(0)
+            plaintext?.fill(0)
+        }
+    }
+
+    /**
+     * Imports either a v2 encrypted binary backup (.xmbak) or a legacy v1 JSON backup.
+     */
+    fun importEncryptedBackupBytes(rawBytes: ByteArray, password: String): CryptoResult<IdentityBackupData> {
+        if (rawBytes.isEmpty()) return CryptoResult.Failure("invalid_backup_format")
+        val isBinaryV2 = rawBytes.size >= BACKUP_V2_HEADER_SIZE + AEAD.XCHACHA20POLY1305_IETF_ABYTES &&
+            rawBytes.copyOfRange(0, BACKUP_V2_MAGIC.size).contentEquals(BACKUP_V2_MAGIC)
+        if (!isBinaryV2) {
+            val asText = runCatching { String(rawBytes, StandardCharsets.UTF_8).trim() }.getOrNull()
+                ?: return CryptoResult.Failure("invalid_backup_format")
+            return importEncryptedBackup(asText, password)
+        }
+
+        var passwordBytes: ByteArray? = null
+        var derivedKey: ByteArray? = null
+        var plaintext: ByteArray? = null
+        return try {
+            val header = rawBytes.copyOfRange(0, BACKUP_V2_HEADER_SIZE)
+            val buf = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
+            buf.position(BACKUP_V2_MAGIC.size)
+            val version = buf.get()
+            val kdfId = buf.get()
+            if (version != BACKUP_V2_VERSION || kdfId != BACKUP_V2_KDF_ARGON2ID13) {
+                return CryptoResult.Failure("unsupported_backup_format")
+            }
+            val opsLimit = buf.int.toLong()
+            val memLimit = buf.long
+            val salt = ByteArray(PwHash.SALTBYTES).also { buf.get(it) }
+            val nonce = ByteArray(AEAD.XCHACHA20POLY1305_IETF_NPUBBYTES).also { buf.get(it) }
+            val ciphertext = rawBytes.copyOfRange(BACKUP_V2_HEADER_SIZE, rawBytes.size)
+
+            passwordBytes = password.toByteArray(StandardCharsets.UTF_8)
+            derivedKey = ByteArray(AEAD.XCHACHA20POLY1305_IETF_KEYBYTES)
+            val ok = sodium.cryptoPwHash(
+                derivedKey,
+                derivedKey.size,
+                passwordBytes,
+                passwordBytes.size,
+                salt,
+                opsLimit,
+                NativeLong(memLimit),
+                PwHash.Alg.PWHASH_ALG_ARGON2ID13,
+            )
+            if (!ok) return CryptoResult.Failure("kdf_failed")
+
+            val ad = ByteArray(header.size + BACKUP_V2_AD_SUFFIX.size).apply {
+                System.arraycopy(header, 0, this, 0, header.size)
+                System.arraycopy(BACKUP_V2_AD_SUFFIX, 0, this, header.size, BACKUP_V2_AD_SUFFIX.size)
+            }
+            plaintext = aeadDecrypt(
+                ciphertext = ciphertext,
+                key = derivedKey,
+                nonce = nonce,
+                associatedData = ad,
+            )
+            val backupData = backupDataAdapter.fromJson(String(plaintext, StandardCharsets.UTF_8))
+                ?: return CryptoResult.Failure("invalid_backup_data")
+            CryptoResult.Success(backupData)
+        } catch (t: Throwable) {
+            CryptoResult.Failure(t.message ?: "backup_decrypt_failed", t)
+        } finally {
+            passwordBytes?.fill(0)
+            derivedKey?.fill(0)
+            plaintext?.fill(0)
+        }
+    }
+
     fun exportEncryptedBackup(data: IdentityBackupData, password: String): CryptoResult<String> {
         if (password.length < MIN_BACKUP_PASSWORD_LENGTH) {
             return CryptoResult.Failure("password_too_short")
@@ -482,13 +806,45 @@ class SodiumCryptoManager @Inject constructor(
         return a.size - b.size
     }
 
+    private fun deriveChunkNonce(baseNonce: ByteArray, chunkIndex: Int): ByteArray {
+        val out = baseNonce.copyOf()
+        val idxOffset = out.size - 4
+        out[idxOffset] = (out[idxOffset].toInt() xor (chunkIndex and 0xFF)).toByte()
+        out[idxOffset + 1] = (out[idxOffset + 1].toInt() xor ((chunkIndex ushr 8) and 0xFF)).toByte()
+        out[idxOffset + 2] = (out[idxOffset + 2].toInt() xor ((chunkIndex ushr 16) and 0xFF)).toByte()
+        out[idxOffset + 3] = (out[idxOffset + 3].toInt() xor ((chunkIndex ushr 24) and 0xFF)).toByte()
+        return out
+    }
+
+    private fun buildChunkAssociatedData(chunkIndex: Int, isLast: Boolean): ByteArray =
+        "hamava:blob:chunk:v1|$chunkIndex|${if (isLast) 1 else 0}".toByteArray(StandardCharsets.UTF_8)
+
+    data class EncryptedBlobFileResult(
+        val encryptedFile: File,
+        val keyBase64: String,
+        val nonceBase64: String,
+        val originalSizeBytes: Long,
+        val encryptedSizeBytes: Long,
+    )
+
     companion object {
         const val MAX_CIPHERTEXT_WIRE_BYTES = 64 * 1024
-        const val MAX_BLOB_PLAINTEXT_BYTES = (20 * 1024 * 1024) - AEAD.XCHACHA20POLY1305_IETF_ABYTES
+        const val MAX_BLOB_PLAINTEXT_BYTES: Long = 250L * 1024L * 1024L
+        const val SINGLE_SHOT_BLOB_THRESHOLD: Long = 16L * 1024L * 1024L
+        const val STREAM_CHUNK_SIZE: Int = 4 * 1024 * 1024
         const val MIN_BACKUP_PASSWORD_LENGTH = 8
+        const val BACKUP_FILE_EXTENSION = "xmbak"
+
+        private const val IO_BUFFER_SIZE = 64 * 1024
+        private val STREAM_BLOB_MAGIC = "XMB1".toByteArray(StandardCharsets.US_ASCII)
+        private val BACKUP_V2_MAGIC = "XMBK".toByteArray(StandardCharsets.US_ASCII)
+        private const val BACKUP_V2_VERSION: Byte = 2
+        private const val BACKUP_V2_KDF_ARGON2ID13: Byte = 1
+        private const val BACKUP_V2_HEADER_SIZE = 4 + 1 + 1 + 4 + 8 + PwHash.SALTBYTES + AEAD.XCHACHA20POLY1305_IETF_NPUBBYTES
 
         private val KDF_DOMAIN_KEY = "hamava-msg-kdf-v1".toByteArray(StandardCharsets.UTF_8)
         private val BLOB_AD_HEADER = "hamava:blob:v1".toByteArray(StandardCharsets.UTF_8)
         private val BACKUP_AD_HEADER = "hamava:backup:v1".toByteArray(StandardCharsets.UTF_8)
+        private val BACKUP_V2_AD_SUFFIX = "hamava:backup:v2".toByteArray(StandardCharsets.UTF_8)
     }
 }
