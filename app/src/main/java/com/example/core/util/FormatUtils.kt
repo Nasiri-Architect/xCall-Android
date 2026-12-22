@@ -108,6 +108,7 @@ object FormatUtils {
         "turn_not_configured" -> "Voice relay is not configured."
         "peer_keys_unavailable" -> "Contact is unavailable right now."
         "empty_blob", "empty_voice_file" -> "Selected file is empty."
+        "invalid_json" -> "Server rejected request payload format."
         else -> "Error ($errorCode)"
     }
 

@@ -179,7 +179,7 @@ class ContactsRepository @Inject constructor(
             val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull()
             val myName = settings?.fullName?.takeIf { it.isNotBlank() }
             val myBio = settings?.bio?.trim()?.takeIf { it.isNotBlank() }
-            val result = safeApiCall(moshi) {
+            val initialResult = safeApiCall(moshi) {
                 apiService.requestContact(
                     ContactCodeRequest(
                         code = code,
@@ -187,6 +187,20 @@ class ContactsRepository @Inject constructor(
                         senderBio = myBio,
                     ),
                 )
+            }
+            val shouldFallbackCodeOnly =
+                initialResult is ApiResult.HttpError &&
+                    (myName != null || myBio != null) &&
+                    initialResult.statusCode == 400 &&
+                    initialResult.errorCode in STRICT_JSON_ERROR_CODES
+            val result = if (shouldFallbackCodeOnly) {
+                // RelayServer v1.1.0 rejects unknown fields (sender_name/sender_bio) with invalid_json.
+                // Retry with the code-only payload; profile info syncs via E2EE after acceptance.
+                safeApiCall(moshi) {
+                    apiService.requestContact(ContactCodeRequest(code = code))
+                }
+            } else {
+                initialResult
             }
             if (result is ApiResult.Success) {
                 if (result.data.status == "already_contacts") {
@@ -376,5 +390,12 @@ class ContactsRepository @Inject constructor(
     companion object {
         const val DIRECTION_INCOMING = "incoming"
         const val DIRECTION_OUTGOING = "outgoing"
+        private val STRICT_JSON_ERROR_CODES = setOf(
+            "invalid_json",
+            "unknown_field",
+            "bad_request",
+            "invalid_body",
+            "http_400",
+        )
     }
 }

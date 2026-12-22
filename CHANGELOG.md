@@ -2,6 +2,68 @@
 
 All notable changes to **xMessenger** are documented in this file.
 
+## [0.10.3] - 2026-12-22
+- **Previous version:** `0.10.2`
+- **Category:** PATCH (Fix `invalid_json` Error When Sending Contact Requests With Profile Name/Bio Set)
+
+### Fixed
+- **Contact Request `invalid_json` Fallback:** When sending a contact request with a configured profile name or bio, `RelayServer v1.1.0` strictly rejects optional `sender_name`/`sender_bio` JSON fields with HTTP `400 invalid_json`. `ContactsRepository.sendContactRequest` now automatically retries with the code-only payload (`{"code":"..."}`) when encountering HTTP 400 strict-JSON errors, while preserving E2EE `ACTION_PROFILE_SHARE` syncing immediately after acceptance and keeping compatibility with future server versions that accept those fields.
+- Added a clear `invalid_json` message mapping in `FormatUtils.formatErrorFa`.
+- Added regression tests covering Moshi null-omission and `ContactsRepository.sendContactRequest` fallback behavior.
+- Bumped `versionCode = 15`, `versionName = "0.10.3"`.
+
+## [0.10.2] - 2026-12-21
+- **Previous version:** `0.10.1`
+- **Category:** PATCH (First & Last Name Initials in Stories/Avatars & Default Saved Contact Names)
+
+### Changed
+- **Initials from First & Last Name:** Added `FormatUtils.extractInitials` and wired it into `StoriesBar` (both for the current user's own story bubble and contacts' story bubbles), `UserAvatar`, and `CallScreen`. Instead of the first two characters of a user's code, monograms now show the first letter of the first name and the first letter of the last name (with a ZWNJ separator for Arabic/Persian letters so they remain distinct and do not form a connected ligature). Falls back to single-word prefix or code prefix when no full name is set.
+- **Profile Photos in Stories Bar:** When no photo story preview exists, `StoriesBar` shows the user's or contact's profile photo before falling back to initials.
+- **Default Saved Contact Name:** `ContactsRepository.updateRemoteProfile` now defaults a contact's `localAlias` to the peer's self-set profile name when `localAlias` is blank (including when accepting a contact request), without overwriting user-customized aliases on subsequent profile updates. `RenameContactDialog` also pre-fills with `localAlias` or falls back to `remoteName`.
+- Added unit tests for `FormatUtils.extractInitials` and updated version assertions in `ProfileAvatarMigrationTest`.
+- Bumped `versionCode = 14`, `versionName = "0.10.2"`.
+
+## [0.10.1] - 2026-12-21
+- **Previous version:** `0.10.0`
+- **Category:** PATCH (Restore Original Theme & Launcher Icon Colors)
+
+### Changed
+- Restored the original obsidian dark (`#0A0F12`) / crisp light (`#F6F8FA`) color palette in `Color.kt` and reverted the adaptive launcher icon colors (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `values/colors.xml`).
+- Bumped `versionCode = 13`, `versionName = "0.10.1"`.
+
+## [0.10.0] - 2026-12-21
+- **Previous version:** `0.9.0`
+- **Category:** MINOR (Inline Home Profile Editing, Removal of Blank Service Notification, Monochrome SVG Notification Icon & Call Quality Upgrade)
+
+### Added
+- **In-Place Profile Editing on Home:** Upgraded `MyIdentityCodeCard` to display the user's avatar and full name prominently with an inline `EditProfileDialog` (photo picker/remove, first name, last name, bio) without navigating to Settings.
+- **Monochrome Vector Notification Icon:** Added `ic_stat_xmessenger.xml` and routed all app notifications through it.
+
+### Changed
+- **Eliminated Blank Persistent Notification:** Stopped calling `startForeground(...)` in `RelayConnectionService`, deleted legacy foreground channels, and cancelled the empty service notification ID so notifications appear only for incoming messages, calls, or contact requests.
+- **Higher Call Quality Defaults:** Upgraded `AudioQualityPreset` (`24/40/64/96 kbps`), `VideoQualityPreset` (`480p 900kbps`, `720p 2.5Mbps`, `1080p 4.5Mbps`), `minBitrateBps`, `MAINTAIN_RESOLUTION`, and Opus SDP tuning (`maxplaybackrate=48000`, `useinbandfec=1`, `usedtx=1`, `stereo=0`).
+- Bumped `versionCode = 12`, `versionName = "0.10.0"`.
+
+## [0.9.0] - 2026-12-21
+- **Previous version:** `0.8.1`
+- **Category:** MINOR (Encrypted Profile Photos / Avatars)
+
+### Added
+- Added `AvatarStorageHelper` (`ImageDecoder` 256×256 center-cropped EXIF-stripping JPEG storage under `filesDir/avatars/`).
+- Upgraded Room database to `version = 4` with `MIGRATION_3_4` adding `remote_avatar_path` to `contacts` and `sender_avatar_path` to `contact_requests`.
+- Synced encrypted profile avatars over `/blobs` and `ACTION_PROFILE_SHARE` (including avatar removal) and persisted own avatar in `.xmbak` backups.
+- Added reusable `UserAvatar` composable and `FullScreenAvatarDialog`, wired across Home, Chat, Settings, and Requests.
+- Added `ProfileAvatarMigrationTest`.
+- Bumped `versionCode = 11`, `versionName = "0.9.0"`.
+
+## [0.8.1] - 2026-12-21
+- **Previous version:** `0.8.0`
+- **Category:** PATCH (Startup VerifyError Fix)
+
+### Fixed
+- Converted `AppStrings` from a large Kotlin `data class` to an `interface` implemented by `EnglishStrings` and `PersianStrings` to resolve the ART/DEX `<clinit>` `VerifyError` on launch.
+- Bumped `versionCode = 10`, `versionName = "0.8.1"`.
+
 ## [0.8.0] - 2026-12-21
 - **Previous version:** `0.7.1`
 - **Category:** MINOR (User Profile & Contact Request Metadata, 250 MB Streaming Media, In-App Audio/Image Player, Binary Encrypted Backups `.xmbak`, Hold-to-Record Voice Gestures)

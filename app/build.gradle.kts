@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.hamava.vxkqrm"
     minSdk = 29
     targetSdk = 37
-    versionCode = 14
-    versionName = "0.10.2"
+    versionCode = 15
+    versionName = "0.10.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
