@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -117,6 +116,7 @@ import com.example.core.service.RelayConnectionService
 import com.example.core.service.WsConnectionState
 import com.example.core.util.FormatUtils
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.UserCodeVisualTransformation
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.social.CreateStoryDialog
@@ -224,13 +224,13 @@ fun HomeScreen(
                     wsState = state.wsState,
                     pendingOutboxCount = state.pendingOutboxCount,
                     onCopy = {
-                        copyCodeToClipboard(context, state.myCode)
+                        copyCodeToClipboard(context, UserCode.format(state.myCode))
                         android.widget.Toast.makeText(context, strings.copiedToast, android.widget.Toast.LENGTH_SHORT).show()
                     },
                     onShare = {
                         shareCode(
                             context = context,
-                            text = strings.shareIdMessage(state.myCode),
+                            text = strings.shareIdMessage(UserCode.format(state.myCode)),
                             chooserTitle = strings.shareIdChooser,
                         )
                     },
@@ -424,7 +424,7 @@ fun HomeScreen(
                                     ) {
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                             Text(
-                                                text = req.code,
+                                                text = UserCode.format(req.code),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
@@ -912,10 +912,10 @@ private fun MyIdentityCodeCard(
                             )
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
-                                    text = code.ifEmpty { "-----" },
+                                    text = UserCode.format(code).ifEmpty { UserCode.PLACEHOLDER },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 2.sp,
+                                    letterSpacing = 1.5.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                                     modifier = Modifier.testTag("my_user_code_text"),
                                 )
@@ -924,10 +924,10 @@ private fun MyIdentityCodeCard(
                     } else {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = code.ifEmpty { "-----" },
-                                fontSize = 30.sp,
+                                text = UserCode.format(code).ifEmpty { UserCode.PLACEHOLDER },
+                                fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 4.sp,
+                                letterSpacing = 2.5.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.testTag("my_user_code_text"),
                             )
@@ -978,7 +978,7 @@ private fun EditProfileDialog(
         .ifBlank { myCode }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) onPickAvatar(uri)
     }
@@ -1004,17 +1004,13 @@ private fun EditProfileDialog(
                         boldLabel = true,
                         contentDescription = strings.profilePhotoLabel,
                         onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
+                            runCatching { photoPickerLauncher.launch(arrayOf("image/*")) }
                         },
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedButton(
                             onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
+                                runCatching { photoPickerLauncher.launch(arrayOf("image/*")) }
                             },
                             modifier = Modifier.testTag("home_change_avatar_button"),
                         ) {
@@ -1209,7 +1205,7 @@ private fun ContactRowCard(
                     if (!contact.localAlias.isNullOrBlank() || !contact.remoteName.isNullOrBlank()) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = contact.code,
+                                text = UserCode.format(contact.code),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1335,7 +1331,7 @@ private fun IncomingRequestCard(
                         )
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = request.code,
+                                text = UserCode.format(request.code),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
                             )
@@ -1344,7 +1340,7 @@ private fun IncomingRequestCard(
                 } else {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = request.code,
+                            text = UserCode.format(request.code),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -1476,7 +1472,8 @@ private fun AddContactDialog(
                         value = code,
                         onValueChange = { code = UserCode.normalize(it) },
                         singleLine = true,
-                        placeholder = { Text("R9T4W") },
+                        visualTransformation = UserCodeVisualTransformation(),
+                        placeholder = { Text(UserCode.EXAMPLE) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("add_contact_code_input"),

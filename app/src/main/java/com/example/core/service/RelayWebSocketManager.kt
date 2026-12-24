@@ -17,6 +17,7 @@ import com.example.core.data.repository.ContactsRepository
 import com.example.core.data.repository.IncomingMessageOutcome
 import com.example.core.data.repository.MessagingRepository
 import com.example.core.data.repository.SocialRepository
+import com.example.core.model.UserCode
 import com.example.core.model.WsClientFrame
 import com.example.core.model.WsFrameCodec
 import com.example.core.model.WsServerFrame
@@ -252,7 +253,8 @@ class RelayWebSocketManager @Inject constructor(
                     senderBio = frame.senderBio,
                 )
                 if (notificationsEnabled()) {
-                    val label = frame.senderName?.takeIf { it.isNotBlank() }?.let { "$it (${frame.from})" } ?: frame.from
+                    val formattedFrom = UserCode.format(frame.from)
+                    val label = frame.senderName?.takeIf { it.isNotBlank() }?.let { "$it ($formattedFrom)" } ?: formattedFrom
                     notificationHelper.showContactRequestNotification(label, currentLanguage())
                 }
             }

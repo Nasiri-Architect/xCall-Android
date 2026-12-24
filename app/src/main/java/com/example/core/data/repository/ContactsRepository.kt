@@ -101,9 +101,10 @@ class ContactsRepository @Inject constructor(
 
         if (contactsRes is ApiResult.Success) {
             val merged = contactsRes.data.contacts.map { dto ->
-                val existing = contactDao.getByCode(dto.code)
+                val canonical = UserCode.normalize(dto.code).ifEmpty { dto.code.trim().uppercase() }
+                val existing = contactDao.getByCode(canonical)
                 ContactEntity(
-                    code = dto.code,
+                    code = canonical,
                     localAlias = existing?.localAlias,
                     isOnline = dto.online,
                     lastSeen = dto.lastSeen,
@@ -122,8 +123,9 @@ class ContactsRepository @Inject constructor(
 
         if (blockedRes is ApiResult.Success) {
             val blockedEntities = blockedRes.data.blocked.map { dto ->
-                val existing = contactDao.getByCode(dto.code)
-                (existing ?: ContactEntity(code = dto.code)).copy(
+                val canonical = UserCode.normalize(dto.code).ifEmpty { dto.code.trim().uppercase() }
+                val existing = contactDao.getByCode(canonical)
+                (existing ?: ContactEntity(code = canonical)).copy(
                     isBlocked = true,
                     isOnline = false,
                 )
@@ -134,14 +136,16 @@ class ContactsRepository @Inject constructor(
         if (requestsRes is ApiResult.Success) {
             val existingIncoming = mutableMapOf<String, ContactRequestEntity>()
             requestsRes.data.incoming.forEach { dto ->
-                requestDao.getByCode(dto.code)?.let { existingIncoming[dto.code] = it }
+                val canonical = UserCode.normalize(dto.code).ifEmpty { dto.code.trim().uppercase() }
+                requestDao.getByCode(canonical)?.let { existingIncoming[canonical] = it }
             }
             requestDao.clearByDirection(DIRECTION_INCOMING)
             requestDao.clearByDirection(DIRECTION_OUTGOING)
             val incoming = requestsRes.data.incoming.map { dto ->
-                val prev = existingIncoming[dto.code]
+                val canonical = UserCode.normalize(dto.code).ifEmpty { dto.code.trim().uppercase() }
+                val prev = existingIncoming[canonical]
                 ContactRequestEntity(
-                    code = dto.code,
+                    code = canonical,
                     direction = DIRECTION_INCOMING,
                     createdAt = dto.createdAt,
                     senderName = dto.senderName?.takeIf { it.isNotBlank() } ?: prev?.senderName,
@@ -150,8 +154,9 @@ class ContactsRepository @Inject constructor(
                 )
             }
             val outgoing = requestsRes.data.outgoing.map { dto ->
+                val canonical = UserCode.normalize(dto.code).ifEmpty { dto.code.trim().uppercase() }
                 ContactRequestEntity(
-                    code = dto.code,
+                    code = canonical,
                     direction = DIRECTION_OUTGOING,
                     createdAt = dto.createdAt,
                     senderName = dto.senderName?.takeIf { it.isNotBlank() },
@@ -177,8 +182,8 @@ class ContactsRepository @Inject constructor(
                 return@withContext ApiResult.HttpError(400, "invalid_code")
             }
             val settings = runCatching { appPreferences.settingsFlow.first() }.getOrNull()
-            val myName = settings?.fullName?.takeIf { it.isNotBlank() }
-            val myBio = settings?.bio?.trim()?.takeIf { it.isNotBlank() }
+            val myName = settings?.fullName?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+            val myBio = settings?.bio?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
             val initialResult = safeApiCall(moshi) {
                 apiService.requestContact(
                     ContactCodeRequest(
@@ -191,11 +196,14 @@ class ContactsRepository @Inject constructor(
             val shouldFallbackCodeOnly =
                 initialResult is ApiResult.HttpError &&
                     (myName != null || myBio != null) &&
-                    initialResult.statusCode == 400 &&
-                    initialResult.errorCode in STRICT_JSON_ERROR_CODES
+                    (
+                        initialResult.errorCode in STRICT_JSON_ERROR_CODES ||
+                            (initialResult.statusCode == 400 || initialResult.statusCode == 422) &&
+                            initialResult.errorCode in GENERIC_BAD_REQUEST_CODES
+                        )
             val result = if (shouldFallbackCodeOnly) {
-                // RelayServer v1.1.0 rejects unknown fields (sender_name/sender_bio) with invalid_json.
-                // Retry with the code-only payload; profile info syncs via E2EE after acceptance.
+                // Compatibility fallback for RelayServer v1.1.0 before it accepts sender_name/sender_bio.
+                // Once RelayServer is updated to allow those optional fields, the first call succeeds.
                 safeApiCall(moshi) {
                     apiService.requestContact(ContactCodeRequest(code = code))
                 }
@@ -277,13 +285,14 @@ class ContactsRepository @Inject constructor(
 
     suspend fun applyPresenceSnapshot(contacts: List<PresenceContactPayload>) {
         contacts.forEach { payload ->
-            val existing = contactDao.getByCode(payload.code)
+            val canonical = UserCode.normalize(payload.code).ifEmpty { payload.code.trim().uppercase() }
+            val existing = contactDao.getByCode(canonical)
             if (existing != null) {
-                contactDao.updatePresence(payload.code, payload.online, payload.lastSeen)
+                contactDao.updatePresence(canonical, payload.online, payload.lastSeen)
             } else {
                 contactDao.upsert(
                     ContactEntity(
-                        code = payload.code,
+                        code = canonical,
                         isOnline = payload.online,
                         lastSeen = payload.lastSeen,
                     ),
@@ -293,12 +302,13 @@ class ContactsRepository @Inject constructor(
     }
 
     suspend fun applyPresenceUpdate(code: String, online: Boolean, ts: Long) {
-        val existing = contactDao.getByCode(code)
+        val canonical = UserCode.normalize(code).ifEmpty { code.trim().uppercase() }
+        val existing = contactDao.getByCode(canonical)
         val lastSeen = if (online) existing?.lastSeen ?: ts else ts
         if (existing != null) {
-            contactDao.updatePresence(code, online, lastSeen)
+            contactDao.updatePresence(canonical, online, lastSeen)
         } else {
-            contactDao.upsert(ContactEntity(code = code, isOnline = online, lastSeen = lastSeen))
+            contactDao.upsert(ContactEntity(code = canonical, isOnline = online, lastSeen = lastSeen))
         }
     }
 
@@ -308,10 +318,11 @@ class ContactsRepository @Inject constructor(
         senderName: String? = null,
         senderBio: String? = null,
     ) {
-        val existing = requestDao.getByCode(from)
+        val canonical = UserCode.normalize(from).ifEmpty { from.trim().uppercase() }
+        val existing = requestDao.getByCode(canonical)
         requestDao.upsert(
             ContactRequestEntity(
-                code = from,
+                code = canonical,
                 direction = DIRECTION_INCOMING,
                 createdAt = ts,
                 senderName = senderName?.trim()?.takeIf { it.isNotEmpty() } ?: existing?.senderName,
@@ -322,16 +333,17 @@ class ContactsRepository @Inject constructor(
     }
 
     suspend fun handleContactAccepted(code: String, online: Boolean, ts: Long) {
-        requestDao.deleteByCode(code)
-        val existing = contactDao.getByCode(code)
+        val canonical = UserCode.normalize(code).ifEmpty { code.trim().uppercase() }
+        requestDao.deleteByCode(canonical)
+        val existing = contactDao.getByCode(canonical)
         contactDao.upsert(
-            (existing ?: ContactEntity(code = code)).copy(
+            (existing ?: ContactEntity(code = canonical)).copy(
                 isOnline = online,
                 acceptedAt = ts,
                 isBlocked = false,
             ),
         )
-        fetchAndCachePeerKeys(code)
+        fetchAndCachePeerKeys(canonical)
     }
 
     suspend fun getOrFetchPeerPublicKeys(code: String): ApiResult<PeerPublicKeys> =
@@ -393,9 +405,9 @@ class ContactsRepository @Inject constructor(
         private val STRICT_JSON_ERROR_CODES = setOf(
             "invalid_json",
             "unknown_field",
-            "bad_request",
             "invalid_body",
-            "http_400",
+            "bad_request",
         )
+        private val GENERIC_BAD_REQUEST_CODES = setOf("http_400", "http_422")
     }
 }

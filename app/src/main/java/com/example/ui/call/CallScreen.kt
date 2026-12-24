@@ -73,6 +73,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.core.call.CallEndReason
 import com.example.core.call.CallPhase
 import com.example.core.call.CallUiState
+import com.example.core.model.UserCode
 import com.example.core.util.FormatUtils
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
@@ -161,8 +162,9 @@ fun CallScreen(
         }
     }
 
-    val displayName = state.peerDisplayName.ifBlank { state.peerCode.ifBlank { strings.appName } }
-    val showCodeSubtitle = state.peerCode.isNotBlank() && displayName != state.peerCode
+    val formattedPeerCode = UserCode.format(state.peerCode)
+    val displayName = state.peerDisplayName.ifBlank { formattedPeerCode.ifBlank { strings.appName } }
+    val showCodeSubtitle = formattedPeerCode.isNotBlank() && displayName != formattedPeerCode
 
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
@@ -433,9 +435,9 @@ fun CallScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = state.peerCode,
+                                text = formattedPeerCode,
                                 style = MaterialTheme.typography.bodyMedium,
-                                letterSpacing = 3.sp,
+                                letterSpacing = 2.sp,
                                 color = Color.White.copy(alpha = 0.6f),
                             )
                         }

@@ -79,8 +79,10 @@ class IdentityRepository @Inject constructor(
                 when (val result = safeApiCall(moshi) { apiService.register(request) }) {
                     is ApiResult.Success -> {
                         val response = result.data
+                        val canonicalCode = UserCode.normalize(response.code)
+                            .ifEmpty { response.code.trim().uppercase() }
                         val stored = StoredIdentity(
-                            code = response.code,
+                            code = canonicalCode,
                             authToken = response.authToken,
                             ed25519PublicKeyBase64 = edPubB64,
                             ed25519SecretKeyBase64 = cryptoManager.encodeBase64(keyPair.ed25519SecretKey),
@@ -169,7 +171,7 @@ class IdentityRepository @Inject constructor(
             identityStore.setServerBaseUrl(it)
         }
         val restored = StoredIdentity(
-            code = data.code.uppercase(),
+            code = UserCode.normalize(data.code),
             authToken = data.authToken,
             ed25519PublicKeyBase64 = data.ed25519PublicKey,
             ed25519SecretKeyBase64 = data.ed25519SecretKey,

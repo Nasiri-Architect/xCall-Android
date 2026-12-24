@@ -53,6 +53,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.core.call.CallPhase
 import com.example.core.call.CallUiState
+import com.example.core.model.UserCode
 import com.example.core.util.FormatUtils
 import com.example.ui.chat.ChatScreen
 import com.example.ui.dialer.DialerScreen
@@ -190,7 +191,7 @@ fun HamAvaApp(
                     .padding(innerPadding),
             ) {
                 AnimatedVisibility(visible = activeCallState.isOngoing) {
-                    val peerName = activeCallState.peerDisplayName.ifBlank { activeCallState.peerCode }
+                    val peerName = activeCallState.peerDisplayName.ifBlank { UserCode.format(activeCallState.peerCode) }
                     val tail = if (activeCallState.phase == CallPhase.ACTIVE) {
                         " • ${FormatUtils.formatDurationSeconds(activeCallState.durationSeconds, language)}"
                     } else {

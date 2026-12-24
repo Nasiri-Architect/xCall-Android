@@ -80,8 +80,8 @@ class ProfileAvatarMigrationTest {
         assertTrue(EnglishStrings.removePhoto.isNotBlank())
         assertTrue(PersianStrings.changePhoto.isNotBlank())
         assertTrue(PersianStrings.removePhoto.isNotBlank())
-        assertTrue(EnglishStrings.aboutBody.contains("0.10.3"))
-        assertTrue(PersianStrings.aboutBody.contains("۰.۱۰.۳"))
+        assertTrue(EnglishStrings.aboutBody.contains("0.11.0"))
+        assertTrue(PersianStrings.aboutBody.contains("۰.۱۱.۰"))
     }
 
     @Test

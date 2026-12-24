@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -91,6 +90,7 @@ import com.example.core.data.prefs.AppLanguage
 import com.example.core.data.prefs.AudioQualityPreset
 import com.example.core.data.prefs.ThemeMode
 import com.example.core.data.prefs.VideoQualityPreset
+import com.example.core.model.UserCode
 import com.example.core.service.RelayConnectionService
 import com.example.core.util.BatteryOptimizationHelper
 import com.example.core.util.MediaStorageHelper
@@ -160,7 +160,7 @@ fun SettingsScreen(
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
             viewModel.setProfileAvatar(uri)
@@ -182,7 +182,7 @@ fun SettingsScreen(
                 SettingsNotice.AvatarFailed -> strings.avatarFailedMsg
                 is SettingsNotice.BackupRestored -> {
                     RelayConnectionService.reconnect(context)
-                    strings.backupRestoredMsg(n.code)
+                    strings.backupRestoredMsg(UserCode.format(n.code))
                 }
                 is SettingsNotice.ErrorCode -> strings.formatError(n.code)
             }
@@ -213,7 +213,7 @@ fun SettingsScreen(
             // My Profile (Photo, First name, Last name, Bio)
             item {
                 val hasAvatar = settings.avatarPath.isNotBlank() && File(settings.avatarPath).exists()
-                val avatarLabel = settings.fullName.ifBlank { viewModel.myCode }
+                val avatarLabel = settings.fullName.ifBlank { UserCode.format(viewModel.myCode) }
                 SettingsSectionCard(icon = Icons.Rounded.Person, title = strings.profileSection) {
                     Text(
                         text = strings.profileDescription,
@@ -237,9 +237,7 @@ fun SettingsScreen(
                                 if (hasAvatar) {
                                     showAvatarPreview = true
                                 } else {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
+                                    runCatching { photoPickerLauncher.launch(arrayOf("image/*")) }
                                 }
                             },
                             modifier = Modifier.testTag("settings_profile_avatar"),
@@ -247,9 +245,7 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
+                                    runCatching { photoPickerLauncher.launch(arrayOf("image/*")) }
                                 },
                                 modifier = Modifier.testTag("change_avatar_button"),
                             ) {
@@ -668,7 +664,7 @@ fun SettingsScreen(
     if (showAvatarPreview && settings.avatarPath.isNotBlank() && File(settings.avatarPath).exists()) {
         FullScreenAvatarDialog(
             avatarPath = settings.avatarPath,
-            title = settings.fullName.ifBlank { viewModel.myCode },
+            title = settings.fullName.ifBlank { UserCode.format(viewModel.myCode) },
             closeContentDescription = strings.close,
             onDismiss = { showAvatarPreview = false },
         )

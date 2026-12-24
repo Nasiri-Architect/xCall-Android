@@ -35,8 +35,28 @@ object AvatarStorageHelper {
         uri: Uri,
         prefix: String,
     ): Result<File> = runCatching {
-        val source = ImageDecoder.createSource(context.contentResolver, uri)
-        val bitmap = decodeAndResizeSquare(source)
+        val resolver = context.contentResolver
+        val bitmap = runCatching {
+            val source = ImageDecoder.createSource(resolver, uri)
+            decodeAndResizeSquare(source)
+        }.getOrElse {
+            val rawBytes = resolver.openInputStream(uri)?.use { input ->
+                val maxRead = 16 * 1024 * 1024
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read <= 0) break
+                    total += read
+                    require(total <= maxRead) { "avatar_invalid_size" }
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            } ?: error("cannot_open_avatar")
+            require(rawBytes.isNotEmpty()) { "avatar_invalid_size" }
+            decodeAndResizeSquare(ImageDecoder.createSource(ByteBuffer.wrap(rawBytes)))
+        }
         writeAvatarBitmap(context, bitmap, prefix)
     }
 

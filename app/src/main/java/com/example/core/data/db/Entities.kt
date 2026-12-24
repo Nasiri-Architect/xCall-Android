@@ -5,6 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.core.model.UserCode
 
 @Entity(tableName = "contacts")
 data class ContactEntity(
@@ -25,7 +26,7 @@ data class ContactEntity(
     val displayName: String
         get() = localAlias?.takeIf { it.isNotBlank() }
             ?: remoteName?.takeIf { it.isNotBlank() }
-            ?: code
+            ?: UserCode.format(code)
 }
 
 @Entity(tableName = "contact_requests")

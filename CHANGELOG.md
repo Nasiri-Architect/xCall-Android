@@ -2,6 +2,45 @@
 
 All notable changes to **xMessenger** are documented in this file.
 
+## [0.11.0] - 2026-12-24
+- **Previous version:** `0.10.5`
+- **Category:** MINOR (6-Character `XXX-XXX` User IDs With Legacy 5-Character Compatibility)
+
+### Added
+- **6-Character `XXX-XXX` User Codes:** Updated `UserCode` to validate, normalize, and format 6-character IDs as `XXX-XXX` (e.g., `R9T-4W7`) while keeping full backward compatibility with existing 5-character accounts.
+- Added `UserCodeVisualTransformation` so 6-character entries in the **Dialer** and **Add Contact** dialog display cleanly as `XXX-XXX` without cursor jumps or mutating canonical storage.
+
+### Changed
+- Normalized incoming server/backup user codes (`IdentityRepository`, `ContactsRepository`) and formatted displayed/copied/shared codes across `HomeScreen`, `ContactEntity.displayName`, `ChatScreen`, `CallScreen`, `SettingsScreen`, `HamAvaNavHost`, and `RelayWebSocketManager`.
+- Updated English and Persian hints, error messages, and `aboutBody` version text to `0.11.0` / `۰.۱۱.۰`.
+- Expanded `ContactRequestFallbackTest` with 6-character `XXX-XXX` normalization, validation, and legacy 5-character tests; updated `ProfileAvatarMigrationTest`.
+- Bumped `versionCode = 18`, `versionName = "0.11.0"`.
+
+## [0.10.5] - 2026-12-24
+- **Previous version:** `0.10.4`
+- **Category:** PATCH (Pre-Acceptance Request Name/Bio With Status-Agnostic Fallback for Legacy RelayServer)
+
+### Changed
+- Restored sending optional `sender_name` (max 120 chars) and `sender_bio` (max 200 chars) on `POST /contacts/request` so upgraded `RelayServer` instances can display the requester's identity before accepting.
+- Made the compatibility fallback status-agnostic (`invalid_json`, `unknown_field`, `invalid_body`, `bad_request`, or empty `400`/`422`) so un-updated `RelayServer v1.1.0` instances still succeed automatically with `{"code":"..."}` without surfacing `Error (invalid_json)`.
+- Expanded `ContactRequestFallbackTest` to cover both upgraded servers and legacy `422 invalid_json` fallback.
+- Bumped `versionCode = 17`, `versionName = "0.10.5"`.
+
+## [0.10.4] - 2026-12-24
+- **Previous version:** `0.10.3`
+- **Category:** MINOR (Code-Only Contact Requests, Android 10 SAF Image Picker Without Play Services, Multi-Select Messages in Chats/Groups/Channels)
+
+### Fixed
+- **Contact Request `invalid_json` Permanently Fixed:** `ContactsRepository.sendContactRequest` now always sends strictly `{"code":"..."}` to `POST /contacts/request` so `RelayServer v1.1.0` never rejects requests with `invalid_json` when a user has set a name or bio (regardless of HTTP status code). Profile name, bio, and avatar continue syncing via E2EE `ACTION_PROFILE_SHARE` right after acceptance. Added localized `invalid_json` messages in English and Persian.
+- **Android 10 / No-Google-Play-Services Media Picking:** Replaced all `ActivityResultContracts.PickVisualMedia()` usages (profile avatar pickers on Home and Settings, photo sending in direct chats/groups/channels, and story photo picking) with the OS-native zero-permission `ActivityResultContracts.OpenDocument()` (`arrayOf("image/*")`), eliminating Google Play Services Photo Picker errors on older Android versions. Added an `openInputStream` + `ByteBuffer` decoding fallback in `AvatarStorageHelper.saveAvatarFromUri` for Android 10 `DocumentsUI` URIs.
+
+### Added
+- **Multi-Select Messages (Direct Chats, Groups & Channels):** Long-press any message (or tap **Select** in its menu) to enter batch selection mode with row highlights, checkmarks, `BackHandler` exit, contextual selection `TopAppBar`, **Select all**, **Copy** (joins selected text messages cleanly), and **Delete** (offering **Delete for me** and **Delete for everyone** when all selected messages are outgoing).
+
+### Changed
+- Updated `ContactRequestFallbackTest` and `ProfileAvatarMigrationTest`.
+- Bumped `versionCode = 16`, `versionName = "0.10.4"`.
+
 ## [0.10.3] - 2026-12-22
 - **Previous version:** `0.10.2`
 - **Category:** PATCH (Fix `invalid_json` Error When Sending Contact Requests With Profile Name/Bio Set)

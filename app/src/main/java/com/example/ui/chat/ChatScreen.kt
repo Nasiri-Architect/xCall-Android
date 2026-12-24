@@ -2,10 +2,13 @@
 package com.example.ui.chat
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -38,7 +41,9 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DoneAll
@@ -56,8 +61,10 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
@@ -91,6 +98,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,6 +113,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.core.audio.VoicePlaybackState
 import com.example.core.data.db.MessageEntity
+import com.example.core.model.UserCode
 import com.example.core.util.FormatUtils
 import com.example.core.util.MediaStorageHelper
 import com.example.ui.components.DonutUploadMiniProgress
@@ -150,9 +159,22 @@ fun ChatScreen(
     var deletingMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var viewingImageMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showMediaManager by remember { mutableStateOf(false) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var isVoiceDragging by remember { mutableStateOf(false) }
     var voiceCancelArmed by remember { mutableStateOf(false) }
     var voiceLockProgress by remember { mutableFloatStateOf(0f) }
+
+    val selectedIds = state.selectedMessageIds
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val selectedMessages = remember(state.messages, selectedIds) {
+        state.messages.filter { it.localId in selectedIds }
+    }
+    val hasCopyableSelection = selectedMessages.any { !it.text.isNullOrBlank() }
+    val allSelectedOutgoing = selectedMessages.isNotEmpty() && selectedMessages.all { it.direction == MessageEntity.DIR_OUTGOING }
+
+    BackHandler(enabled = isSelectionMode) {
+        viewModel.clearSelection()
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -163,7 +185,7 @@ fun ChatScreen(
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) viewModel.sendMediaUri(uri)
     }
@@ -219,7 +241,7 @@ fun ChatScreen(
         }
     }
 
-    val peerTitle = state.peerContact?.displayName ?: peerCode
+    val peerTitle = state.peerContact?.displayName ?: UserCode.format(peerCode)
     val peerSubtitle = FormatUtils.formatLastSeen(
         online = state.peerContact?.isOnline == true,
         lastSeenMs = state.peerContact?.lastSeen ?: 0L,
@@ -229,79 +251,130 @@ fun ChatScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
-                    }
-                },
-                title = {
-                    val avatarPath = state.peerContact?.remoteAvatarPath
-                    val hasPeerAvatar = !avatarPath.isNullOrBlank() && File(avatarPath).exists()
-                    var showPeerAvatar by remember(avatarPath) { mutableStateOf(false) }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        UserAvatar(
-                            avatarPath = avatarPath,
-                            label = peerTitle,
-                            size = 38.dp,
-                            isOnline = state.peerContact?.isOnline,
-                            onClick = if (hasPeerAvatar) ({ showPeerAvatar = true }) else null,
-                            modifier = Modifier.testTag("chat_peer_avatar"),
+            if (isSelectionMode) {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(
+                            onClick = viewModel::clearSelection,
+                            modifier = Modifier.testTag("chat_clear_selection_button"),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.close)
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = FormatUtils.localizeDigits(strings.selectedCount(selectedIds.size), language),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Column {
-                            Text(
-                                text = peerTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = viewModel::selectAllMessages,
+                            modifier = Modifier.testTag("chat_select_all_button"),
+                        ) {
+                            Icon(Icons.Rounded.SelectAll, contentDescription = strings.selectAll)
+                        }
+                        if (hasCopyableSelection) {
+                            IconButton(
+                                onClick = {
+                                    val combined = selectedMessages
+                                        .mapNotNull { it.text?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                                        .joinToString("\n")
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("xMessenger messages", combined))
+                                    Toast.makeText(context, strings.copiedMessagesToast, Toast.LENGTH_SHORT).show()
+                                    viewModel.clearSelection()
+                                },
+                                modifier = Modifier.testTag("chat_copy_selected_button"),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = strings.copy)
+                            }
+                        }
+                        IconButton(
+                            onClick = { showBatchDeleteConfirm = true },
+                            modifier = Modifier.testTag("chat_delete_selected_button"),
+                        ) {
+                            Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteForMe, tint = CallDanger)
+                        }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_button")) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
+                        }
+                    },
+                    title = {
+                        val avatarPath = state.peerContact?.remoteAvatarPath
+                        val hasPeerAvatar = !avatarPath.isNullOrBlank() && File(avatarPath).exists()
+                        var showPeerAvatar by remember(avatarPath) { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            UserAvatar(
+                                avatarPath = avatarPath,
+                                label = peerTitle,
+                                size = 38.dp,
+                                isOnline = state.peerContact?.isOnline,
+                                onClick = if (hasPeerAvatar) ({ showPeerAvatar = true }) else null,
+                                modifier = Modifier.testTag("chat_peer_avatar"),
                             )
-                            Text(
-                                text = peerSubtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (state.peerContact?.isOnline == true) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+                            Column {
+                                Text(
+                                    text = peerTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = peerSubtitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (state.peerContact?.isOnline == true) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (showPeerAvatar && hasPeerAvatar && avatarPath != null) {
+                            FullScreenAvatarDialog(
+                                avatarPath = avatarPath,
+                                title = peerTitle,
+                                closeContentDescription = strings.close,
+                                onDismiss = { showPeerAvatar = false },
                             )
                         }
-                    }
-                    if (showPeerAvatar && hasPeerAvatar && avatarPath != null) {
-                        FullScreenAvatarDialog(
-                            avatarPath = avatarPath,
-                            title = peerTitle,
-                            closeContentDescription = strings.close,
-                            onDismiss = { showPeerAvatar = false },
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { showMediaManager = true },
-                        modifier = Modifier.testTag("chat_media_manager_button"),
-                    ) {
-                        Icon(
-                            Icons.Rounded.FolderOpen,
-                            contentDescription = strings.mediaManager,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = { onInitiateVideoCall(peerCode) },
-                        modifier = Modifier.testTag("chat_video_call_button"),
-                    ) {
-                        Icon(Icons.Rounded.Videocam, contentDescription = strings.videoCall, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(
-                        onClick = { onInitiateCall(peerCode) },
-                        modifier = Modifier.testTag("chat_call_button"),
-                    ) {
-                        Icon(Icons.Rounded.Call, contentDescription = strings.voiceCall, tint = MaterialTheme.colorScheme.primary)
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showMediaManager = true },
+                            modifier = Modifier.testTag("chat_media_manager_button"),
+                        ) {
+                            Icon(
+                                Icons.Rounded.FolderOpen,
+                                contentDescription = strings.mediaManager,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onInitiateVideoCall(peerCode) },
+                            modifier = Modifier.testTag("chat_video_call_button"),
+                        ) {
+                            Icon(Icons.Rounded.Videocam, contentDescription = strings.videoCall, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(
+                            onClick = { onInitiateCall(peerCode) },
+                            modifier = Modifier.testTag("chat_call_button"),
+                        ) {
+                            Icon(Icons.Rounded.Call, contentDescription = strings.voiceCall, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                )
+            }
         },
         bottomBar = {
-            Column(
+            if (!isSelectionMode) Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
@@ -361,9 +434,7 @@ fun ChatScreen(
                             } else {
                                 IconButton(
                                     onClick = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
+                                        runCatching { photoPickerLauncher.launch(arrayOf("image/*")) }
                                     },
                                     modifier = Modifier.testTag("pick_image_button"),
                                 ) {
@@ -468,6 +539,9 @@ fun ChatScreen(
                 items(state.messages, key = { it.localId }) { msg ->
                     ChatMessageBubble(
                         message = msg,
+                        isSelectionMode = isSelectionMode,
+                        isSelected = msg.localId in selectedIds,
+                        onToggleSelect = { viewModel.toggleMessageSelection(msg.localId) },
                         uploadFraction = uploadProgress[msg.localId],
                         isDownloading = state.downloadingMessageIds.contains(msg.localId),
                         playbackState = playbackState,
@@ -616,6 +690,17 @@ fun ChatScreen(
                 }
 
                 ListItem(
+                    headlineContent = { Text(strings.selectMessage) },
+                    leadingContent = {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                    },
+                    modifier = Modifier.clickable {
+                        selectedMessageForMenu = null
+                        viewModel.toggleMessageSelection(msg.localId)
+                    },
+                )
+
+                ListItem(
                     headlineContent = { Text(strings.deleteForMe, color = CallDanger) },
                     leadingContent = {
                         Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = CallDanger)
@@ -691,6 +776,46 @@ fun ChatScreen(
                         ) { Text(strings.deleteForMe) }
                     }
                     TextButton(onClick = { deletingMessage = null }) { Text(strings.cancel) }
+                }
+            },
+        )
+    }
+
+    if (showBatchDeleteConfirm && isSelectionMode) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = {
+                Text(FormatUtils.localizeDigits(strings.deleteSelectedTitle(selectedIds.size), language))
+            },
+            text = { Text(strings.deleteSelectedBody) },
+            confirmButton = {
+                if (allSelectedOutgoing) {
+                    Button(
+                        onClick = {
+                            viewModel.deleteSelectedMessages(forEveryone = true)
+                            showBatchDeleteConfirm = false
+                        },
+                    ) { Text(strings.deleteForEveryone) }
+                } else {
+                    Button(
+                        onClick = {
+                            viewModel.deleteSelectedMessages(forEveryone = false)
+                            showBatchDeleteConfirm = false
+                        },
+                    ) { Text(strings.deleteForMe) }
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (allSelectedOutgoing) {
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteSelectedMessages(forEveryone = false)
+                                showBatchDeleteConfirm = false
+                            },
+                        ) { Text(strings.deleteForMe) }
+                    }
+                    TextButton(onClick = { showBatchDeleteConfirm = false }) { Text(strings.cancel) }
                 }
             },
         )
@@ -799,6 +924,9 @@ fun ChatScreen(
 @Composable
 private fun ChatMessageBubble(
     message: MessageEntity,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     uploadFraction: Float?,
     isDownloading: Boolean,
     playbackState: VoicePlaybackState,
@@ -813,7 +941,6 @@ private fun ChatMessageBubble(
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
     val isOutgoing = message.direction == MessageEntity.DIR_OUTGOING
-    val align = if (isOutgoing) Alignment.End else Alignment.Start
     val containerColor = if (isOutgoing) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -824,36 +951,71 @@ private fun ChatMessageBubble(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    val rowBg = if (isSelected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        Color.Transparent
+    }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = align,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(rowBg)
+            .combinedClickable(
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect()
+                    } else if (message.kind == MessageEntity.KIND_TEXT) {
+                        onOpenMenu()
+                    }
+                },
+                onLongClick = onToggleSelect,
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            color = containerColor,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .widthIn(max = 290.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .combinedClickable(
-                    onClick = {
-                        if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
-                            val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
-                            val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
-                            val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
-                            when {
-                                isImage && hasFile -> onViewImage()
-                                isAudio -> onPlayOrDownloadVoice()
-                                hasFile -> onOpenFile()
-                                !isDownloading -> onDownloadFile()
-                            }
-                        } else {
-                            onOpenMenu()
-                        }
-                    },
-                    onLongClick = onOpenMenu,
-                ),
+        if (isSelectionMode) {
+            Icon(
+                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = strings.selectMessage,
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(24.dp),
+            )
+        }
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = if (isOutgoing) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
+            Surface(
+                color = containerColor,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .widthIn(max = 290.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .combinedClickable(
+                        onClick = {
+                            if (isSelectionMode) {
+                                onToggleSelect()
+                            } else if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
+                                val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
+                                val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
+                                val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
+                                when {
+                                    isImage && hasFile -> onViewImage()
+                                    isAudio -> onPlayOrDownloadVoice()
+                                    hasFile -> onOpenFile()
+                                    !isDownloading -> onDownloadFile()
+                                }
+                            } else {
+                                onOpenMenu()
+                            }
+                        },
+                        onLongClick = onToggleSelect,
+                    ),
+            ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 when (message.kind) {
                     MessageEntity.KIND_VOICE -> {
@@ -1179,6 +1341,7 @@ private fun ChatMessageBubble(
                 }
             }
         }
+    }
     }
 }
 

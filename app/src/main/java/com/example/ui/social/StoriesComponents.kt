@@ -3,7 +3,6 @@ package com.example.ui.social
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -257,7 +256,7 @@ fun CreateStoryDialog(
     var photoCaption by remember { mutableStateOf("") }
 
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) selectedPhotoUri = uri }
 
     AlertDialog(
@@ -324,7 +323,7 @@ fun CreateStoryDialog(
                         )
                     }
                     OutlinedButton(
-                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onClick = { runCatching { picker.launch(arrayOf("image/*")) } },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Rounded.Image, contentDescription = null)

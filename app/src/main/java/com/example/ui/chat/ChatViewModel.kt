@@ -39,6 +39,7 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val downloadingMessageIds: Set<Long> = emptySet(),
     val voiceDraft: RecordedVoiceClip? = null,
+    val selectedMessageIds: Set<Long> = emptySet(),
     val errorMessage: String? = null,
     val infoMessage: String? = null,
 )
@@ -79,7 +80,12 @@ class ChatViewModel @Inject constructor(
 
         messagingRepository.observeConversation(peerCode)
             .onEach { list ->
-                _uiState.value = _uiState.value.copy(messages = list)
+                val validIds = list.mapTo(HashSet()) { it.localId }
+                val prunedSelection = _uiState.value.selectedMessageIds.filterTo(HashSet()) { it in validIds }
+                _uiState.value = _uiState.value.copy(
+                    messages = list,
+                    selectedMessageIds = prunedSelection,
+                )
                 if (list.any { it.direction == MessageEntity.DIR_INCOMING && !it.isRead }) {
                     messagingRepository.markConversationRead(peerCode)
                     notificationHelper.cancelMessageNotification(peerCode)
@@ -161,6 +167,46 @@ class ChatViewModel @Inject constructor(
         }
         viewModelScope.launch {
             messagingRepository.deleteMessageCompletely(localId, forEveryone = forEveryone)
+        }
+    }
+
+    fun toggleMessageSelection(localId: Long) {
+        val current = _uiState.value.selectedMessageIds
+        val updated = if (localId in current) current - localId else current + localId
+        _uiState.value = _uiState.value.copy(selectedMessageIds = updated)
+    }
+
+    fun selectAllMessages() {
+        val allIds = _uiState.value.messages.mapTo(LinkedHashSet()) { it.localId }
+        val updated = if (_uiState.value.selectedMessageIds.size == allIds.size && allIds.isNotEmpty()) {
+            emptySet()
+        } else {
+            allIds
+        }
+        _uiState.value = _uiState.value.copy(selectedMessageIds = updated)
+    }
+
+    fun clearSelection() {
+        if (_uiState.value.selectedMessageIds.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(selectedMessageIds = emptySet())
+        }
+    }
+
+    fun deleteSelectedMessages(forEveryone: Boolean) {
+        val ids = _uiState.value.selectedMessageIds.toList()
+        if (ids.isEmpty()) return
+        val activeKey = playerController.state.value.activeKey
+        if (ids.any { activeKey == "msg_$it" }) {
+            playerController.stop()
+        }
+        val snapshotMessages = _uiState.value.messages
+        _uiState.value = _uiState.value.copy(selectedMessageIds = emptySet())
+        viewModelScope.launch {
+            ids.forEach { localId ->
+                val msg = snapshotMessages.firstOrNull { it.localId == localId }
+                val allowEveryone = forEveryone && (msg?.direction == MessageEntity.DIR_OUTGOING)
+                messagingRepository.deleteMessageCompletely(localId, forEveryone = allowEveryone)
+            }
         }
     }
 

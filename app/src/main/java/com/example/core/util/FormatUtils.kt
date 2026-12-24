@@ -94,7 +94,7 @@ object FormatUtils {
     }
 
     fun formatErrorFa(errorCode: String): String = when (errorCode) {
-        "invalid_code" -> "Invalid ID (5 characters required)."
+        "invalid_code" -> "Invalid ID (6 characters XXX-XXX or legacy 5 characters required)."
         "invalid_server_url" -> "Invalid server URL. It must start with https://."
         "rate_limit_exceeded" -> "Too many attempts. Please wait a moment."
         "not_an_accepted_contact" -> "This person is not in your contacts yet."

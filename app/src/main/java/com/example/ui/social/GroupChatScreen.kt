@@ -2,10 +2,13 @@
 package com.example.ui.social
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -37,7 +40,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
@@ -54,7 +59,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -88,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -145,9 +153,22 @@ fun GroupChatScreen(
     var showAddMembers by remember { mutableStateOf(false) }
     var showDeleteGroupConfirm by remember { mutableStateOf(false) }
     var showMicRationale by remember { mutableStateOf(false) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var isVoiceDragging by remember { mutableStateOf(false) }
     var voiceCancelArmed by remember { mutableStateOf(false) }
     var voiceLockProgress by remember { mutableFloatStateOf(0f) }
+
+    val selectedIds = state.selectedMessageIds
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val selectedMessages = remember(state.messages, selectedIds) {
+        state.messages.filter { it.localId in selectedIds }
+    }
+    val hasCopyableSelection = selectedMessages.any { !it.text.isNullOrBlank() }
+    val allSelectedOutgoing = selectedMessages.isNotEmpty() && selectedMessages.all { it.isOutgoing }
+
+    BackHandler(enabled = isSelectionMode) {
+        viewModel.clearSelection()
+    }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -155,7 +176,7 @@ fun GroupChatScreen(
         if (granted) viewModel.startVoiceRecording()
     }
     val photoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) viewModel.sendMediaUri(uri) }
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -180,57 +201,108 @@ fun GroupChatScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("group_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
-                    }
-                },
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (group?.isChannel == true) Icons.Rounded.Campaign else Icons.Rounded.Group,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+            if (isSelectionMode) {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(
+                            onClick = viewModel::clearSelection,
+                            modifier = Modifier.testTag("group_clear_selection_button"),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = strings.close)
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = FormatUtils.localizeDigits(strings.selectedCount(selectedIds.size), language),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Column {
-                            Text(
-                                text = group?.name.orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = FormatUtils.localizeDigits(
-                                    strings.membersCount(group?.memberCodes?.size ?: 0),
-                                    language,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = viewModel::selectAllMessages,
+                            modifier = Modifier.testTag("group_select_all_button"),
+                        ) {
+                            Icon(Icons.Rounded.SelectAll, contentDescription = strings.selectAll)
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showMediaManager = true }) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = strings.mediaManager)
-                    }
-                    if (isOwner) {
-                        IconButton(onClick = { showAddMembers = true }) {
-                            Icon(Icons.Rounded.GroupAdd, contentDescription = strings.addMembers)
+                        if (hasCopyableSelection) {
+                            IconButton(
+                                onClick = {
+                                    val combined = selectedMessages
+                                        .mapNotNull { it.text?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                                        .joinToString("\n")
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("xMessenger messages", combined))
+                                    Toast.makeText(context, strings.copiedMessagesToast, Toast.LENGTH_SHORT).show()
+                                    viewModel.clearSelection()
+                                },
+                                modifier = Modifier.testTag("group_copy_selected_button"),
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = strings.copy)
+                            }
                         }
-                    }
-                    IconButton(onClick = { showDeleteGroupConfirm = true }) {
-                        Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteGroup, tint = CallDanger)
-                    }
-                },
-            )
+                        IconButton(
+                            onClick = { showBatchDeleteConfirm = true },
+                            modifier = Modifier.testTag("group_delete_selected_button"),
+                        ) {
+                            Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteForMe, tint = CallDanger)
+                        }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("group_back_button")) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
+                        }
+                    },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (group?.isChannel == true) Icons.Rounded.Campaign else Icons.Rounded.Group,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Column {
+                                Text(
+                                    text = group?.name.orEmpty(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = FormatUtils.localizeDigits(
+                                        strings.membersCount(group?.memberCodes?.size ?: 0),
+                                        language,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showMediaManager = true }) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = strings.mediaManager)
+                        }
+                        if (isOwner) {
+                            IconButton(onClick = { showAddMembers = true }) {
+                                Icon(Icons.Rounded.GroupAdd, contentDescription = strings.addMembers)
+                            }
+                        }
+                        IconButton(onClick = { showDeleteGroupConfirm = true }) {
+                            Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteGroup, tint = CallDanger)
+                        }
+                    },
+                )
+            }
         },
         bottomBar = {
-            Column(
+            if (!isSelectionMode) Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
@@ -326,7 +398,7 @@ fun GroupChatScreen(
                                 } else {
                                     IconButton(
                                         onClick = {
-                                            photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            runCatching { photoLauncher.launch(arrayOf("image/*")) }
                                         },
                                     ) {
                                         Icon(Icons.Rounded.Image, contentDescription = strings.sendPhoto, tint = MaterialTheme.colorScheme.primary)
@@ -390,6 +462,9 @@ fun GroupChatScreen(
             items(state.messages, key = { it.localId }) { msg ->
                 GroupMessageBubble(
                     message = msg,
+                    isSelectionMode = isSelectionMode,
+                    isSelected = msg.localId in selectedIds,
+                    onToggleSelect = { viewModel.toggleMessageSelection(msg.localId) },
                     senderLabel = if (msg.isOutgoing) null else {
                         state.contacts.firstOrNull { it.code == msg.senderCode }?.displayName ?: msg.senderCode
                     },
@@ -520,6 +595,14 @@ fun GroupChatScreen(
                     )
                 }
                 ListItem(
+                    headlineContent = { Text(strings.selectMessage) },
+                    leadingContent = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        selectedMsg = null
+                        viewModel.toggleMessageSelection(msg.localId)
+                    },
+                )
+                ListItem(
                     headlineContent = { Text(strings.deleteForMe, color = CallDanger) },
                     leadingContent = { Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = CallDanger) },
                     modifier = Modifier.clickable {
@@ -567,6 +650,37 @@ fun GroupChatScreen(
                         }
                     }
                     TextButton(onClick = { deletingMsg = null }) { Text(strings.cancel) }
+                }
+            },
+        )
+    }
+
+    if (showBatchDeleteConfirm && isSelectionMode) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = {
+                Text(FormatUtils.localizeDigits(strings.deleteSelectedTitle(selectedIds.size), language))
+            },
+            text = { Text(strings.deleteSelectedBody) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSelectedMessages(forEveryone = allSelectedOutgoing)
+                        showBatchDeleteConfirm = false
+                    },
+                ) { Text(if (allSelectedOutgoing) strings.deleteForEveryone else strings.deleteForMe) }
+            },
+            dismissButton = {
+                Row {
+                    if (allSelectedOutgoing) {
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteSelectedMessages(forEveryone = false)
+                                showBatchDeleteConfirm = false
+                            },
+                        ) { Text(strings.deleteForMe) }
+                    }
+                    TextButton(onClick = { showBatchDeleteConfirm = false }) { Text(strings.cancel) }
                 }
             },
         )
@@ -701,6 +815,9 @@ fun GroupChatScreen(
 @Composable
 private fun GroupMessageBubble(
     message: GroupMessageEntity,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
     senderLabel: String?,
     isChannel: Boolean,
     uploadFraction: Float?,
@@ -716,7 +833,6 @@ private fun GroupMessageBubble(
 ) {
     val strings = LocalAppStrings.current
     val language = LocalAppLanguage.current
-    val align = if (isChannel) Alignment.CenterHorizontally else if (message.isOutgoing) Alignment.End else Alignment.Start
     val containerColor = if (message.isOutgoing) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -727,33 +843,73 @@ private fun GroupMessageBubble(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    val rowBg = if (isSelected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        Color.Transparent
+    }
+    val contentAlign = when {
+        isChannel -> Alignment.Center
+        message.isOutgoing -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
 
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = align) {
-        Surface(
-            color = containerColor,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .widthIn(max = if (isChannel) 340.dp else 290.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .combinedClickable(
-                    onClick = {
-                        if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
-                            val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
-                            val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
-                            val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
-                            when {
-                                isImage && hasFile -> onViewImage()
-                                isAudio -> onPlayOrDownloadVoice()
-                                hasFile -> onOpenFile()
-                                !isDownloading -> onDownloadFile()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(rowBg)
+            .combinedClickable(
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect()
+                    } else if (message.kind == MessageEntity.KIND_TEXT) {
+                        onOpenMenu()
+                    }
+                },
+                onLongClick = onToggleSelect,
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isSelectionMode) {
+            Icon(
+                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = strings.selectMessage,
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(24.dp),
+            )
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = contentAlign) {
+            Surface(
+                color = containerColor,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .widthIn(max = if (isChannel) 340.dp else 290.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .combinedClickable(
+                        onClick = {
+                            if (isSelectionMode) {
+                                onToggleSelect()
+                            } else if (message.kind == MessageEntity.KIND_FILE && uploadFraction == null) {
+                                val isImage = MediaStorageHelper.isImageMedia(message.mimeType, message.fileName)
+                                val isAudio = MediaStorageHelper.isAudioMedia(message.mimeType, message.fileName)
+                                val hasFile = message.localFilePath?.let { File(it) }?.exists() == true
+                                when {
+                                    isImage && hasFile -> onViewImage()
+                                    isAudio -> onPlayOrDownloadVoice()
+                                    hasFile -> onOpenFile()
+                                    !isDownloading -> onDownloadFile()
+                                }
+                            } else {
+                                onOpenMenu()
                             }
-                        } else {
-                            onOpenMenu()
-                        }
-                    },
-                    onLongClick = onOpenMenu,
-                ),
-        ) {
+                        },
+                        onLongClick = onToggleSelect,
+                    ),
+            ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 if (!senderLabel.isNullOrBlank() && !isChannel) {
                     Text(
@@ -966,5 +1122,6 @@ private fun GroupMessageBubble(
                 }
             }
         }
+    }
     }
 }

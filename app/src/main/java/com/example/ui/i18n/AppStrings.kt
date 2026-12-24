@@ -145,6 +145,12 @@ interface AppStrings {
     val deleteForEveryone: String
     val deleteMessageTitle: String
     val deleteMessageBody: String
+    val selectMessage: String
+    val selectedCount: (Int) -> String
+    val selectAll: String
+    val copiedMessagesToast: String
+    val deleteSelectedTitle: (Int) -> String
+    val deleteSelectedBody: String
     val openOrView: String
     val openWith: String
     val shareFile: String
@@ -360,7 +366,7 @@ object EnglishStrings : AppStrings {
     override val callDuration: (String) -> String = { "Duration $it" }
     override val callAgain = "Call again"
     override val addContactTitle = "Add Contact"
-    override val addContactHint = "Enter their xMessenger ID (5 characters)."
+    override val addContactHint = "Enter their xMessenger ID (6 characters, e.g. R9T-4W7, or legacy 5-char ID)."
     override val sendRequest = "Send request"
     override val renameTitle = "Local Name"
     override val renameHint = "Stored only on your device and never shared."
@@ -369,7 +375,7 @@ object EnglishStrings : AppStrings {
     override val shareIdChooser = "Share xMessenger ID"
     override val dialerTitle = "Dialer"
     override val dialerSubtitle = "Enter an xMessenger ID or pick a contact below."
-    override val dialerHint = "5 characters, no O, I, L, 0, or 1"
+    override val dialerHint = "6 characters (XXX-XXX) or legacy 5 • no O, I, L, 0, 1"
     override val quickContacts = "Contacts"
     override val clear = "Clear"
     override val callContactDesc: (String) -> String = { "Call $it" }
@@ -424,6 +430,12 @@ object EnglishStrings : AppStrings {
     override val deleteForEveryone = "Delete completely (for everyone)"
     override val deleteMessageTitle = "Delete Completely"
     override val deleteMessageBody = "Local files will be securely wiped with zero overwrite so no trace remains."
+    override val selectMessage = "Select"
+    override val selectedCount: (Int) -> String = { "$it selected" }
+    override val selectAll = "Select all"
+    override val copiedMessagesToast = "Copied to clipboard"
+    override val deleteSelectedTitle: (Int) -> String = { "Delete $it message(s)?" }
+    override val deleteSelectedBody = "Selected local files will be securely wiped with zero overwrite."
     override val openOrView = "View / Open"
     override val openWith = "Open with..."
     override val shareFile = "Share"
@@ -514,7 +526,7 @@ object EnglishStrings : AppStrings {
     override val backupEncryptedBadge = "Binary encrypted (.xmbak)"
     override val shareBackupFile = "Share file"
     override val aboutSection = "About xMessenger"
-    override val aboutBody = "xMessenger v0.10.3 • Voice & video calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device."
+    override val aboutBody = "xMessenger v0.11.0 • Voice & video calls, chats, groups, channels, and stories are end-to-end encrypted, and your contact names stay strictly on your device."
     override val serverSavedMsg = "Server URL saved. Reconnecting..."
     override val serverInvalidMsg = "Invalid server URL. It must start with https://"
     override val pinDisabledMsg = "Optional certificate pin cleared."
@@ -594,7 +606,7 @@ object EnglishStrings : AppStrings {
     }
     override val formatError: (String) -> String = { code ->
         when (code) {
-            "invalid_code" -> "Invalid ID. Please enter 5 valid characters."
+            "invalid_code" -> "Invalid ID. Enter 6 characters (XXX-XXX) or a legacy 5-character ID."
             "invalid_server_url" -> "Invalid server URL. It must start with https://."
             "rate_limit_exceeded" -> "Too many attempts. Please wait a moment."
             "not_an_accepted_contact" -> "This person is not in your contacts yet."
@@ -608,6 +620,7 @@ object EnglishStrings : AppStrings {
             "turn_not_configured" -> "Voice relay is not configured on the server."
             "peer_keys_unavailable" -> "Contact is not reachable right now. Check your connection."
             "empty_blob", "empty_voice_file" -> "Selected file is empty."
+            "invalid_json" -> "Server rejected request payload format."
             else -> "Something went wrong ($code)."
         }
     }
@@ -679,7 +692,7 @@ object PersianStrings : AppStrings {
     override val callDuration: (String) -> String = { "مدت $it" }
     override val callAgain = "تماس مجدد"
     override val addContactTitle = "افزودن مخاطب"
-    override val addContactHint = "شناسه ۵ حرفی مخاطب را وارد کنید."
+    override val addContactHint = "شناسه ۶ حرفی مخاطب (مثلاً R9T-4W7) یا شناسه ۵ حرفی قدیمی را وارد کنید."
     override val sendRequest = "ارسال درخواست"
     override val renameTitle = "نام محلی"
     override val renameHint = "فقط روی دستگاه شما ذخیره می‌شود و هرگز ارسال نمی‌شود."
@@ -688,7 +701,7 @@ object PersianStrings : AppStrings {
     override val shareIdChooser = "اشتراک‌گذاری شناسه xMessenger"
     override val dialerTitle = "شماره‌گیر"
     override val dialerSubtitle = "شناسه مخاطب را وارد کنید یا از لیست پایین انتخاب نمایید."
-    override val dialerHint = "۵ کاراکتر، بدون O, I, L, 0, 1"
+    override val dialerHint = "۶ کاراکتر (XXX-XXX) یا ۵ کاراکتر قدیمی • بدون O, I, L, 0, 1"
     override val quickContacts = "مخاطبین"
     override val clear = "پاک کردن"
     override val callContactDesc: (String) -> String = { "تماس با $it" }
@@ -743,6 +756,12 @@ object PersianStrings : AppStrings {
     override val deleteForEveryone = "حذف کامل (برای همه)"
     override val deleteMessageTitle = "حذف کامل بدون اثر"
     override val deleteMessageBody = "فایل‌های محلی با بازنویسی صفر پاک می‌شوند تا هیچ اثری روی حافظه باقی نماند."
+    override val selectMessage = "انتخاب"
+    override val selectedCount: (Int) -> String = { "$it پیام انتخاب‌شده" }
+    override val selectAll = "انتخاب همه"
+    override val copiedMessagesToast = "پیام‌ها کپی شدند"
+    override val deleteSelectedTitle: (Int) -> String = { "حذف $it پیام؟" }
+    override val deleteSelectedBody = "فایل‌های محلی انتخاب‌شده با بازنویسی صفر به‌طور کامل پاک می‌شوند."
     override val openOrView = "مشاهده / باز کردن"
     override val openWith = "باز کردن با برنامه دیگر..."
     override val shareFile = "اشتراک‌گذاری"
@@ -833,7 +852,7 @@ object PersianStrings : AppStrings {
     override val backupEncryptedBadge = "باینری رمزگذاری‌شده (.xmbak)"
     override val shareBackupFile = "اشتراک‌گذاری فایل"
     override val aboutSection = "درباره xMessenger"
-    override val aboutBody = "نسخه ۰.۱۰.۳ • تماس‌های صوتی و تصویری، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند."
+    override val aboutBody = "نسخه ۰.۱۱.۰ • تماس‌های صوتی و تصویری، پیام‌ها، گروه‌ها، کانال‌ها و استوری‌ها رمزنگاری سرتاسری می‌شوند و نام مخاطبین فقط روی دستگاه شما می‌ماند."
     override val serverSavedMsg = "آدرس سرور ذخیره شد. در حال اتصال مجدد..."
     override val serverInvalidMsg = "آدرس سرور نامعتبر است (باید با https:// شروع شود)."
     override val pinDisabledMsg = "پین اختیاری پاک شد."
@@ -913,7 +932,7 @@ object PersianStrings : AppStrings {
     }
     override val formatError: (String) -> String = { code ->
         when (code) {
-            "invalid_code" -> "شناسه نامعتبر است (۵ کاراکتر مجاز)."
+            "invalid_code" -> "شناسه نامعتبر است (۶ کاراکتر XXX-XXX یا ۵ کاراکتر قدیمی)."
             "invalid_server_url" -> "آدرس سرور باید با https:// شروع شود."
             "rate_limit_exceeded" -> "تعداد درخواست‌ها زیاد است. کمی صبر کنید."
             "not_an_accepted_contact" -> "این کاربر هنوز در مخاطبین شما نیست."
@@ -927,6 +946,7 @@ object PersianStrings : AppStrings {
             "turn_not_configured" -> "رله صدا روی سرور پیکربندی نشده است."
             "peer_keys_unavailable" -> "مخاطب فعلاً در دسترس نیست. اتصال را بررسی کنید."
             "empty_blob", "empty_voice_file" -> "فایل خالی است."
+            "invalid_json" -> "سرور قالب درخواست را نپذیرفت."
             else -> "خطا در انجام عملیات ($code)"
         }
     }

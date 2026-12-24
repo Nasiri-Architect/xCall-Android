@@ -50,6 +50,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.model.UserCode
 import com.example.core.util.FormatUtils
+import com.example.ui.components.UserCodeVisualTransformation
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.StatusOffline
@@ -103,15 +104,16 @@ fun DialerScreen(
                         value = enteredCode,
                         onValueChange = viewModel::onCodeChanged,
                         singleLine = true,
+                        visualTransformation = UserCodeVisualTransformation(),
                         placeholder = {
                             Text(
-                                "R9T4W",
+                                UserCode.EXAMPLE,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         },
                         textStyle = MaterialTheme.typography.headlineMedium.copy(
-                            letterSpacing = 6.sp,
+                            letterSpacing = 4.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                         ),

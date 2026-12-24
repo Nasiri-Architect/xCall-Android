@@ -6,7 +6,8 @@
 **xMessenger** is a private, minimal Android voice calling and end-to-end encrypted messaging application built for small groups of family and friends. It connects directly to a self-hosted `RelayServer v1.1.0` instance (`https://kaalk.ir:18443` by default) using persistent WebSockets without relying on FCM or Google Play Push services.
 
 ### Current Status
-- **Implemented (`v0.10.3`):**
+- **Implemented (`v0.11.0`):**
+  - **6-Character User IDs (`XXX-XXX`):** New accounts support 6-character codes formatted as `XXX-XXX` (e.g., `R9T-4W7`) across identity cards, copy/share actions, contact rows, request cards, dialer, add-contact dialog, call screen, and notifications, while remaining 100% backward-compatible with legacy 5-character IDs.
   - Renamed everywhere to **xMessenger** with a custom vector adaptive launcher icon, original obsidian/light theme colors, and monochrome vector notification icon (`ic_stat_xmessenger`).
   - Prompts once on initial launch for **Microphone**, **Camera**, and **Notifications** (Android 13+). Storage uses zero-permission **Photo Picker / SAF / MediaStore** (no broad storage permission needed on Android 10+).
   - No blank persistent service notification; alerts appear only for incoming messages, calls/missed calls, and contact requests.
@@ -49,7 +50,8 @@ The workflow `.github/workflows/release-apk.yml` compiles optimized R8-minified 
 **xMessenger** یک اپلیکیشن اندرویدی مینیمال و خصوصی برای تماس صوتی، چت رمزنگاری‌شده سرتاسری، گروه‌ها، کانال‌ها و استوری است که مستقیماً به سرور `RelayServer v1.1.0` (به‌صورت پیش‌فرض `https://kaalk.ir:18443`) متصل می‌شود و بدون هیچ وابستگی به FCM یا سرویس‌های Google Play Push کار می‌کند.
 
 ### وضعیت فعلی توسعه
-- **پیاده‌سازی‌شده (نسخه `0.10.3`):**
+- **پیاده‌سازی‌شده (نسخه `0.11.0`):**
+  - **شناسه‌های ۶ کاراکتری (`XXX-XXX`):** پشتیبانی کامل از نمایش، کپی، اشتراک‌گذاری و ورود شناسه‌های ۶ کاراکتری با قالب `XXX-XXX` (مثلاً `R9T-4W7`) در کارت هویت، لیست مخاطبین، درخواست‌ها، شماره‌گیر، افزودن مخاطب، صفحه تماس و اعلان‌ها، با سازگاری کامل با شناسه‌های ۵ حرفی قبلی.
   - تغییر نام کامل برنامه به **xMessenger** با آیکون تطبیقی اختصاصی، رنگ‌های اصلی تم تیره/روشن و آیکون تک‌رنگ برداری نوتیفیکیشن (`ic_stat_xmessenger`).
   - درخواست یک‌باره دسترسی‌های **میکروفون**، **دوربین** و **اعلان‌ها** (اندروید ۱۳ به بالا) در اولین اجرا؛ دسترسی به فایل‌ها و ذخیره در حافظه بدون نیاز به مجوز Storage (از طریق `Photo Picker` / `SAF` / `MediaStore`) انجام می‌شود.
   - حذف اعلان دائمی خالی؛ اعلان‌ها فقط برای پیام جدید، تماس ورودی/بی‌پاسخ و درخواست مخاطب نمایش داده می‌شوند.
